@@ -27,6 +27,12 @@ Desktop trainer for instrument intonation and note reading.
 
 Run the tests with `cargo test --workspace`.
 
+## Packaging
+
+- macOS (local): run `npm run dmg`. The script writes the `.dmg` to `target/release/bundle/dmg/`. The app has an ad-hoc signature only, so macOS can block the first launch. Right-click the app and select **Open** to start it.
+- All platforms: push a tag such as `v0.1.0`. The Release workflow builds macOS (Apple Silicon and Intel), Windows and Linux packages into a draft GitHub release.
+- The CI workflow runs format, lint, frontend build and tests on macOS, Windows and Linux for each push to `master`.
+
 ## Structure
 
 - `crates/intone-core`: pitch detection, note tracking, music theory, steadiness, practice rules. No audio or UI code.
