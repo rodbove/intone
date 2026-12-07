@@ -62,17 +62,18 @@ impl NoteTracker {
         let rounded = m.round() as i32;
         self.history.push_back(Some(rounded));
 
-        if let Some((top, count)) = self.most_common() {
-            if count >= self.needed && Some(top) != self.stable {
-                self.stable = Some(top);
-                self.cents = (m - top as f64) * 100.0;
-            }
+        if let Some((top, count)) = self.most_common()
+            && count >= self.needed
+            && Some(top) != self.stable
+        {
+            self.stable = Some(top);
+            self.cents = (m - top as f64) * 100.0;
         }
-        if let Some(s) = self.stable {
-            if (m - s as f64).abs() < 0.75 {
-                let c = (m - s as f64) * 100.0;
-                self.cents += self.smoothing * (c - self.cents);
-            }
+        if let Some(s) = self.stable
+            && (m - s as f64).abs() < 0.75
+        {
+            let c = (m - s as f64) * 100.0;
+            self.cents += self.smoothing * (c - self.cents);
         }
     }
 

@@ -1,8 +1,20 @@
 :root {
   color-scheme: dark;
   font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, sans-serif;
+  font-size: 13px;
   background: #1b1d21;
   color: #e8e6e3;
+  --panel: #22252a;
+  --border: #2e3238;
+  --muted: #9aa0a6;
+  --good: #4ade80;
+  --warn: #facc15;
+  --bad: #f87171;
+  --accent: #60a5fa;
+}
+
+* {
+  box-sizing: border-box;
 }
 
 body {
@@ -11,6 +23,130 @@ body {
 
 .app {
   min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+}
+
+select,
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+select {
+  background: #26292e;
+  border: 1px solid #383c43;
+  border-radius: 6px;
+  padding: 5px 8px;
+  min-width: 0;
+  width: 100%;
+}
+
+button.icon {
+  background: #26292e;
+  border: 1px solid #383c43;
+  border-radius: 6px;
+  padding: 4px 9px;
+  cursor: pointer;
+}
+
+.setup {
   display: grid;
-  place-items: center;
+  grid-template-columns: minmax(180px, 2fr) 80px minmax(140px, 1.3fr) minmax(120px, 1fr);
+  gap: 14px;
+  align-items: end;
+  padding: 12px;
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.field > span {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.row {
+  display: flex;
+  gap: 6px;
+}
+
+input[type="range"] {
+  width: 100%;
+  accent-color: var(--accent);
+}
+
+.level-meter {
+  position: relative;
+  height: 10px;
+  margin-bottom: 9px;
+  background: #26292e;
+  border-radius: 5px;
+  overflow: hidden;
+}
+
+.level-meter__fill {
+  height: 100%;
+  transition: width 40ms linear;
+}
+
+.level-meter__fill--closed {
+  background: #50555d;
+}
+
+.level-meter__fill--open {
+  background: var(--good);
+}
+
+.level-meter__fill--clip {
+  background: var(--bad);
+}
+
+.level-meter__gate {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  background: var(--warn);
+}
+
+.readout {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.readout__hz {
+  font-size: 56px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.readout__meta {
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.statusbar {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+@media (max-width: 640px) {
+  .setup {
+    grid-template-columns: 1fr 80px;
+  }
 }

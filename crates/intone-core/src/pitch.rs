@@ -263,7 +263,7 @@ mod tests {
         assert!(yin.detect(&vec![0.0; 4096]).is_none());
         let mut rng = Lcg(42);
         let noise: Vec<f32> = (0..4096).map(|_| (0.3 * rng.next()) as f32).collect();
-        assert!(yin.detect(&noise).map_or(true, |p| p.clarity < 0.8));
+        assert!(yin.detect(&noise).is_none_or(|p| p.clarity < 0.8));
     }
 
     #[test]
