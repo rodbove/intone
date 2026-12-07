@@ -6,6 +6,9 @@ import {
   type InputDevice,
   type Settings,
 } from "../lib/engine";
+import { getPref, setPref } from "../lib/prefs";
+
+type SavedInput = { deviceId: string; channel: number };
 
 export function useAudio() {
   const [devices, setDevices] = useState<InputDevice[]>([]);
@@ -14,21 +17,31 @@ export function useAudio() {
   const [error, setError] = useState<string | null>(null);
   const [settings, setSettings] = useState<Settings | null>(null);
 
-  const select = useCallback(async (deviceId: string | null, channel: number) => {
+  const open = useCallback(async (deviceId: string | null, channel: number, remember: boolean) => {
     try {
-      setStatus(await engine.selectInput(deviceId, channel));
+      const s = await engine.selectInput(deviceId, channel);
+      setStatus(s);
       setError(null);
+      if (remember) setPref("input", { deviceId: s.deviceId, channel: s.channel } satisfies SavedInput);
     } catch (e) {
       setStatus(null);
       setError(String(e));
     }
   }, []);
 
+  const select = useCallback(
+    (deviceId: string | null, channel: number) => open(deviceId, channel, true),
+    [open],
+  );
+
   const refreshDevices = useCallback(async () => {
     try {
-      setDevices(await engine.listInputDevices());
+      const list = await engine.listInputDevices();
+      setDevices(list);
+      return list;
     } catch (e) {
       setError(String(e));
+      return [];
     }
   }, []);
 
@@ -37,15 +50,33 @@ export function useAudio() {
       if (!prev) return prev;
       const next = { ...prev, ...patch };
       engine.setSettings(next);
+      setPref("settings", next);
       return next;
     });
   }, []);
 
   useEffect(() => {
     const unlisten = [engine.onFrame(setFrame), engine.onError(setError)];
-    refreshDevices();
-    engine.getSettings().then(setSettings);
-    engine.status().then((s) => (s ? setStatus(s) : select(null, 0)));
+
+    (async () => {
+      const saved = await getPref<Settings>("settings", await engine.getSettings());
+      await engine.setSettings(saved);
+      setSettings(saved);
+
+      const list = await refreshDevices();
+      const current = await engine.status();
+      if (current) {
+        setStatus(current);
+        return;
+      }
+      const input = await getPref<SavedInput | null>("input", null);
+      if (input && list.some((d) => d.id === input.deviceId)) {
+        await open(input.deviceId, input.channel, false);
+      } else {
+        await open(null, 0, false);
+      }
+    })();
+
     return () => unlisten.forEach((p) => p.then((f) => f()));
   }, []);
 

@@ -1,7 +1,7 @@
-import { useState } from "react";
 import "@fontsource/noto-music/music.css";
 import { SetupBar } from "./components/SetupBar";
 import { useAudio } from "./hooks/useAudio";
+import { usePersisted } from "./hooks/usePersisted";
 import { FreePlay } from "./pages/FreePlay";
 import { Practice } from "./pages/Practice";
 import type { PracticeConfig } from "./lib/engine";
@@ -9,19 +9,21 @@ import "./App.css";
 
 type Tab = "free" | "practice";
 
+const DEFAULT_PRACTICE: PracticeConfig = {
+  low: 60,
+  high: 84,
+  accidentals: true,
+  spelling: "flats",
+  toleranceCents: 15,
+  holdSecs: 0.6,
+};
+
 export default function App() {
   const audio = useAudio();
   const { frame, status, error, settings } = audio;
-  const [tab, setTab] = useState<Tab>("free");
-  const [practiceConfig, setPracticeConfig] = useState<PracticeConfig>({
-    low: 60,
-    high: 84,
-    accidentals: true,
-    spelling: "flats",
-    toleranceCents: 15,
-    holdSecs: 0.6,
-  });
-  const [showName, setShowName] = useState(true);
+  const [tab, setTab] = usePersisted<Tab>("tab", "free");
+  const [practiceConfig, setPracticeConfig] = usePersisted<PracticeConfig>("practice", DEFAULT_PRACTICE);
+  const [showName, setShowName] = usePersisted("showTargetName", true);
 
   if (!settings) return null;
 
