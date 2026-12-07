@@ -66,6 +66,25 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
     setBusy(false);
   };
 
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const el = e.target as HTMLElement;
+      if (["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) || e.metaKey || e.ctrlKey) return;
+      if (e.code === "Space") {
+        e.preventDefault();
+        toggle();
+      } else if (running && (e.key === "s" || e.key === "ArrowRight")) {
+        engine.practiceSkip();
+      } else if (running && e.key === "h") {
+        engine.playReference();
+      } else if (e.key === "n") {
+        onShowName(!showName);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
   const staffNotes: StaffNote[] = [];
   if (p?.target) {
     staffNotes.push({ note: p.target, caption: "target" });
@@ -169,6 +188,7 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
             🔊 Hear it
           </button>
         </div>
+        <div className="hint">Space start/stop · S skip · H hear · N toggle name</div>
 
         <fieldset className="box">
           <legend>Score</legend>
