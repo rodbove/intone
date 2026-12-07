@@ -156,6 +156,35 @@ impl Instrument {
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize))]
+#[cfg_attr(feature = "serde", serde(rename_all = "camelCase"))]
+pub struct NoteInfo {
+    pub midi: i32,
+    pub name: String,
+    pub letter: u8,
+    pub accidental: i8,
+    pub octave: i8,
+    pub staff_position: i32,
+}
+
+impl NoteInfo {
+    pub fn new(midi: i32, spelling: Spelling, naming: Naming) -> Self {
+        Self::from_note(Note::from_midi(midi, spelling), naming)
+    }
+
+    pub fn from_note(note: Note, naming: Naming) -> Self {
+        Self {
+            midi: note.midi(),
+            name: note.name(naming),
+            letter: note.letter,
+            accidental: note.accidental,
+            octave: note.octave,
+            staff_position: note.staff_position(),
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -211,6 +240,14 @@ mod tests {
             Instrument::AltoSax.concert_from_written(written),
             concert_eb4
         );
+    }
+
+    #[test]
+    fn builds_note_info_for_display() {
+        let info = NoteInfo::new(70, Spelling::Flats, Naming::Letters);
+        assert_eq!(info.name, "B♭4");
+        assert_eq!(info.accidental, -1);
+        assert_eq!(info.staff_position, 4);
     }
 
     #[test]

@@ -1,10 +1,18 @@
+import { useState } from "react";
+import "@fontsource/noto-music/music.css";
 import { SetupBar } from "./components/SetupBar";
 import { useAudio } from "./hooks/useAudio";
+import { FreePlay } from "./pages/FreePlay";
 import "./App.css";
+
+type Tab = "free" | "practice";
 
 export default function App() {
   const audio = useAudio();
-  const { frame, status, error } = audio;
+  const { frame, status, error, settings } = audio;
+  const [tab, setTab] = useState<Tab>("free");
+
+  if (!settings) return null;
 
   return (
     <main className="app">
@@ -12,18 +20,27 @@ export default function App() {
         devices={audio.devices}
         status={status}
         frame={frame}
-        gateDb={audio.gateDb}
+        settings={settings}
         onSelect={audio.select}
         onRefresh={audio.refreshDevices}
-        onGate={audio.changeGate}
+        onSettings={audio.updateSettings}
       />
 
-      <section className="readout">
-        <div className="readout__hz">{frame?.frequency ? `${frame.frequency.toFixed(2)} Hz` : "–"}</div>
-        <div className="readout__meta">
-          midi {frame?.midi ?? "–"} · cents {frame?.cents != null ? frame.cents.toFixed(1) : "–"} · clarity{" "}
-          {frame?.clarity != null ? frame.clarity.toFixed(2) : "–"}
-        </div>
+      <nav className="tabs">
+        <button className={tab === "free" ? "active" : ""} onClick={() => setTab("free")}>
+          Free play
+        </button>
+        <button className={tab === "practice" ? "active" : ""} onClick={() => setTab("practice")}>
+          Practice
+        </button>
+      </nav>
+
+      <section className="panel">
+        {tab === "free" ? (
+          <FreePlay frame={frame} settings={settings} />
+        ) : (
+          <div className="placeholder">Practice mode comes next.</div>
+        )}
       </section>
 
       <footer className="statusbar">
