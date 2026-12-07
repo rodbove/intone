@@ -1,6 +1,7 @@
 mod audio;
 mod engine;
 
+use intone_core::PracticeConfig;
 use tauri::{Manager, State};
 
 use audio::{AudioStatus, InputDevice};
@@ -35,6 +36,36 @@ fn set_settings(engine: State<Engine>, settings: Settings) {
     engine.set_settings(settings);
 }
 
+#[tauri::command]
+fn practice_start(engine: State<Engine>, config: PracticeConfig) {
+    engine.with_practice(|p| p.start(config));
+}
+
+#[tauri::command]
+fn practice_stop(engine: State<Engine>) {
+    engine.with_practice(|p| p.stop());
+}
+
+#[tauri::command]
+fn practice_skip(engine: State<Engine>) {
+    engine.with_practice(|p| p.skip());
+}
+
+#[tauri::command]
+fn practice_reset_score(engine: State<Engine>) {
+    engine.with_practice(|p| p.reset_score());
+}
+
+#[tauri::command]
+fn practice_set_config(engine: State<Engine>, config: PracticeConfig) {
+    engine.with_practice(|p| p.set_config(config));
+}
+
+#[tauri::command]
+fn play_reference(engine: State<Engine>) -> Result<(), String> {
+    engine.play_reference()
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -47,7 +78,13 @@ pub fn run() {
             select_input,
             audio_status,
             get_settings,
-            set_settings
+            set_settings,
+            practice_start,
+            practice_stop,
+            practice_skip,
+            practice_reset_score,
+            practice_set_config,
+            play_reference
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

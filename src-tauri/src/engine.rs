@@ -1,11 +1,11 @@
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use intone_core::{
-    Instrument, Naming, NoteInfo, NoteTracker, Spelling, Steadiness, SteadinessStats, Yin,
-    freq_to_midi, rms_db,
+    Instrument, Naming, NoteInfo, NoteTracker, Phase, Practice, PracticeConfig, Score, Spelling,
+    Steadiness, SteadinessStats, Yin, freq_to_midi, midi_to_freq, rms_db,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -18,6 +18,8 @@ const LEVEL_WINDOW: usize = 2048;
 const MIN_CLARITY: f64 = 0.8;
 const STEADINESS_FRAMES: usize = 80;
 const STEADINESS_MIN: usize = 10;
+const TONE_SECS: f64 = 1.3;
+const TONE_MUTE_TAIL: f64 = 0.4;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -53,6 +55,46 @@ pub struct FrameEvent {
     pub concert: Option<NoteInfo>,
     pub written: Option<NoteInfo>,
     pub steadiness: Option<SteadinessStats>,
+    pub practice: PracticeView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PracticeView {
+    pub running: bool,
+    pub target: Option<NoteInfo>,
+    pub target_concert: Option<NoteInfo>,
+    pub phase: Phase,
+    pub played: Option<NoteInfo>,
+    pub score: Score,
+    pub config: PracticeConfig,
+}
+
+impl PracticeView {
+    fn build(practice: &Practice, settings: &Settings) -> Self {
+        let target = practice.target();
+        let played = match practice.phase() {
+            Phase::WrongNote { played } => {
+                Some(NoteInfo::new(played, settings.spelling, settings.naming))
+            }
+            _ => None,
+        };
+        Self {
+            running: practice.running(),
+            target: target.map(|n| NoteInfo::from_note(n, settings.naming)),
+            target_concert: target.map(|n| {
+                NoteInfo::new(
+                    settings.instrument.concert_from_written(n.midi()),
+                    settings.spelling,
+                    settings.naming,
+                )
+            }),
+            phase: practice.phase(),
+            played,
+            score: practice.score(),
+            config: practice.config(),
+        }
+    }
 }
 
 struct Shared {
@@ -71,7 +113,9 @@ enum Command {
 
 pub struct Engine {
     shared: Arc<Mutex<Shared>>,
+    practice: Arc<Mutex<Practice>>,
     commands: Sender<Command>,
+    epoch: Instant,
 }
 
 impl Engine {
@@ -83,6 +127,12 @@ impl Engine {
             generation: 0,
         }));
         let (tx, rx) = mpsc::channel();
+        let epoch = Instant::now();
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
+        let practice = Arc::new(Mutex::new(Practice::new(seed)));
 
         {
             let ring = ring.clone();
@@ -95,15 +145,18 @@ impl Engine {
         }
         {
             let shared = shared.clone();
+            let practice = practice.clone();
             thread::Builder::new()
                 .name("intone-analysis".into())
-                .spawn(move || analysis_loop(ring, shared, app))
+                .spawn(move || analysis_loop(ring, shared, practice, epoch, app))
                 .expect("spawn analysis thread");
         }
 
         Self {
             shared,
+            practice,
             commands: tx,
+            epoch,
         }
     }
 
@@ -125,6 +178,24 @@ impl Engine {
 
     pub fn settings(&self) -> Settings {
         self.shared.lock().map(|s| s.settings).unwrap_or_default()
+    }
+
+    pub fn with_practice<R>(&self, f: impl FnOnce(&mut Practice) -> R) -> Option<R> {
+        self.practice.lock().ok().map(|mut p| f(&mut p))
+    }
+
+    pub fn play_reference(&self) -> Result<(), String> {
+        let settings = self.settings();
+        let target = self
+            .with_practice(|p| p.target())
+            .flatten()
+            .ok_or_else(|| "no target note".to_string())?;
+        let concert = settings.instrument.concert_from_written(target.midi());
+        let freq = midi_to_freq(concert as f64, settings.a4);
+        let now = self.epoch.elapsed().as_secs_f64();
+        self.with_practice(|p| p.mute_until(now + TONE_SECS + TONE_MUTE_TAIL));
+        thread::spawn(move || audio::play_tone(freq, TONE_SECS));
+        Ok(())
     }
 
     pub fn set_settings(&self, mut settings: Settings) {
@@ -178,7 +249,13 @@ fn frame_size(sample_rate: u32) -> usize {
     if sample_rate <= 48_000 { 4096 } else { 8192 }
 }
 
-fn analysis_loop(ring: Arc<Mutex<SampleRing>>, shared: Arc<Mutex<Shared>>, app: AppHandle) {
+fn analysis_loop(
+    ring: Arc<Mutex<SampleRing>>,
+    shared: Arc<Mutex<Shared>>,
+    practice: Arc<Mutex<Practice>>,
+    epoch: Instant,
+    app: AppHandle,
+) {
     let mut generation = u64::MAX;
     let mut yin: Option<Yin> = None;
     let mut tracker = NoteTracker::default();
@@ -218,6 +295,19 @@ fn analysis_loop(ring: Arc<Mutex<SampleRing>>, shared: Arc<Mutex<Shared>>, app: 
         let midi = tracker.stable();
         let cents = tracker.cents();
         steadiness.push(midi.filter(|_| pitch.is_some()), cents);
+        let written_midi = midi.map(|m| settings.instrument.written_from_concert(m));
+
+        let practice_view = match practice.lock() {
+            Ok(mut p) => {
+                p.update(epoch.elapsed().as_secs_f64(), written_midi, cents);
+                PracticeView::build(&p, &settings)
+            }
+            Err(_) => continue,
+        };
+        let written = written_midi.map(|w| match &practice_view.target {
+            Some(t) if t.midi == w => t.clone(),
+            _ => NoteInfo::new(w, settings.spelling, settings.naming),
+        });
 
         let _ = app.emit(
             "audio-frame",
@@ -229,14 +319,9 @@ fn analysis_loop(ring: Arc<Mutex<SampleRing>>, shared: Arc<Mutex<Shared>>, app: 
                 midi,
                 cents,
                 concert: midi.map(|m| NoteInfo::new(m, settings.spelling, settings.naming)),
-                written: midi.map(|m| {
-                    NoteInfo::new(
-                        settings.instrument.written_from_concert(m),
-                        settings.spelling,
-                        settings.naming,
-                    )
-                }),
+                written,
                 steadiness: midi.and_then(|m| steadiness.stats(m)),
+                practice: practice_view,
             },
         );
     }

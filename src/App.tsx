@@ -3,6 +3,8 @@ import "@fontsource/noto-music/music.css";
 import { SetupBar } from "./components/SetupBar";
 import { useAudio } from "./hooks/useAudio";
 import { FreePlay } from "./pages/FreePlay";
+import { Practice } from "./pages/Practice";
+import type { PracticeConfig } from "./lib/engine";
 import "./App.css";
 
 type Tab = "free" | "practice";
@@ -11,6 +13,15 @@ export default function App() {
   const audio = useAudio();
   const { frame, status, error, settings } = audio;
   const [tab, setTab] = useState<Tab>("free");
+  const [practiceConfig, setPracticeConfig] = useState<PracticeConfig>({
+    low: 60,
+    high: 84,
+    accidentals: true,
+    spelling: "flats",
+    toleranceCents: 15,
+    holdSecs: 0.6,
+  });
+  const [showName, setShowName] = useState(true);
 
   if (!settings) return null;
 
@@ -39,7 +50,14 @@ export default function App() {
         {tab === "free" ? (
           <FreePlay frame={frame} settings={settings} />
         ) : (
-          <div className="placeholder">Practice mode comes next.</div>
+          <Practice
+            frame={frame}
+            settings={settings}
+            config={practiceConfig}
+            onConfig={(patch) => setPracticeConfig((c) => ({ ...c, ...patch }))}
+            showName={showName}
+            onShowName={setShowName}
+          />
         )}
       </section>
 

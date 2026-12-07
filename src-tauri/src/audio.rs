@@ -193,6 +193,70 @@ pub fn open_input(
     })
 }
 
+fn tone_sample(t: f64, freq: f64, duration: f64) -> f32 {
+    let attack = (t / 0.04).min(1.0);
+    let release = ((duration - t) / 0.3).clamp(0.0, 1.0);
+    let wave: f64 = [(1.0, 1.0), (2.0, 0.45), (3.0, 0.25), (4.0, 0.12)]
+        .iter()
+        .map(|(k, a)| a * (std::f64::consts::TAU * freq * k * t).sin())
+        .sum();
+    (0.14 * wave * attack * release) as f32
+}
+
+fn build_tone<T>(
+    device: &cpal::Device,
+    config: StreamConfig,
+    freq: f64,
+    duration: f64,
+) -> Result<cpal::Stream, String>
+where
+    T: SizedSample + FromSample<f32>,
+{
+    let rate = config.sample_rate as f64;
+    let stride = config.channels as usize;
+    let mut n: u64 = 0;
+    device
+        .build_output_stream::<T, _, _>(
+            config,
+            move |data: &mut [T], _| {
+                for frame in data.chunks_exact_mut(stride) {
+                    let t = n as f64 / rate;
+                    let v = if t < duration {
+                        tone_sample(t, freq, duration)
+                    } else {
+                        0.0
+                    };
+                    let s = T::from_sample(v);
+                    frame.fill(s);
+                    n += 1;
+                }
+            },
+            |_| {},
+            None,
+        )
+        .map_err(|e| e.to_string())
+}
+
+pub fn play_tone(freq: f64, duration: f64) -> Result<(), String> {
+    let device = cpal::default_host()
+        .default_output_device()
+        .ok_or_else(|| "no output device".to_string())?;
+    let supported = device.default_output_config().map_err(|e| e.to_string())?;
+    let config = supported.config();
+    let stream = match supported.sample_format() {
+        SampleFormat::F32 => build_tone::<f32>(&device, config, freq, duration),
+        SampleFormat::F64 => build_tone::<f64>(&device, config, freq, duration),
+        SampleFormat::I16 => build_tone::<i16>(&device, config, freq, duration),
+        SampleFormat::I32 => build_tone::<i32>(&device, config, freq, duration),
+        SampleFormat::U16 => build_tone::<u16>(&device, config, freq, duration),
+        other => Err(format!("unsupported output format: {other}")),
+    }?;
+    stream.play().map_err(|e| e.to_string())?;
+    std::thread::sleep(std::time::Duration::from_secs_f64(duration + 0.1));
+    drop(stream);
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

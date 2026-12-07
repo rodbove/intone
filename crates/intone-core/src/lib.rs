@@ -1,9 +1,13 @@
 pub mod music;
 pub mod pitch;
+pub mod practice;
 pub mod steadiness;
 pub mod tracker;
 
-pub use music::{Instrument, Naming, Note, NoteInfo, Spelling, freq_to_midi, midi_to_freq};
+pub use music::{
+    Instrument, Naming, Note, NoteInfo, Spelling, freq_to_midi, is_natural, midi_to_freq,
+};
 pub use pitch::{Pitch, Yin, rms_db};
+pub use practice::{Phase, Practice, PracticeConfig, Score, TargetSpelling};
 pub use steadiness::{Steadiness, SteadinessStats};
 pub use tracker::NoteTracker;

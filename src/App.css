@@ -163,11 +163,6 @@ input[type="range"] {
   padding: 16px;
 }
 
-.placeholder {
-  margin: auto;
-  color: var(--muted);
-}
-
 .free {
   flex: 1;
   display: grid;
@@ -275,7 +270,147 @@ input[type="range"] {
   text-anchor: middle;
 }
 
+.practice {
+  flex: 1;
+  display: grid;
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr) minmax(0, 1fr);
+  gap: 20px;
+  min-height: 0;
+}
+
+.practice__side {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.practice__main {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.practice__main .note-name {
+  margin-top: 0;
+}
+
+.practice__staff {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.practice__status {
+  font-size: 20px;
+  font-weight: 600;
+  text-align: center;
+  min-height: 1.4em;
+}
+
+.box {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px 12px;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.box legend {
+  color: var(--muted);
+  padding: 0 4px;
+  font-size: 12px;
+}
+
+.form-row {
+  display: grid;
+  grid-template-columns: 1fr 110px;
+  align-items: center;
+  gap: 8px;
+}
+
+.form-row > span {
+  color: var(--muted);
+}
+
+.unit {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.unit input {
+  width: 100%;
+}
+
+.check {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+}
+
+.buttons {
+  display: flex;
+  gap: 6px;
+}
+
+.buttons button {
+  flex: 1;
+}
+
+button.primary,
+button.secondary {
+  border: none;
+  border-radius: 6px;
+  padding: 7px 10px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button.primary {
+  background: #2f6fde;
+}
+
+button.secondary {
+  background: #33363c;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.score-row {
+  display: flex;
+  justify-content: space-between;
+}
+
+.score-row span {
+  color: var(--muted);
+}
+
+.progress {
+  height: 8px;
+  background: #26292e;
+  border-radius: 4px;
+  overflow: hidden;
+}
+
+.progress__fill {
+  height: 100%;
+  background: var(--good);
+  transition: width 40ms linear;
+}
+
 @media (max-width: 760px) {
+  .practice {
+    grid-template-columns: 1fr;
+  }
+
   .setup {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
