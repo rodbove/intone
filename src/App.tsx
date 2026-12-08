@@ -4,10 +4,17 @@ import { useAudio } from "./hooks/useAudio";
 import { usePersisted } from "./hooks/usePersisted";
 import { FreePlay } from "./pages/FreePlay";
 import { Practice } from "./pages/Practice";
+import { DEFAULT_LONG_TONES, LongTones, type LongToneConfig } from "./pages/LongTones";
 import type { PracticeConfig } from "./lib/engine";
 import "./App.css";
 
-type Tab = "free" | "practice";
+type Tab = "free" | "practice" | "longTones";
+
+const TABS: { id: Tab; label: string }[] = [
+  { id: "free", label: "Free play" },
+  { id: "practice", label: "Practice" },
+  { id: "longTones", label: "Long tones" },
+];
 
 const DEFAULT_PRACTICE: PracticeConfig = {
   low: 60,
@@ -24,6 +31,7 @@ export default function App() {
   const [tab, setTab] = usePersisted<Tab>("tab", "free");
   const [practiceConfig, setPracticeConfig] = usePersisted<PracticeConfig>("practice", DEFAULT_PRACTICE);
   const [showName, setShowName] = usePersisted("showTargetName", true);
+  const [longTones, setLongTones] = usePersisted<LongToneConfig>("longTones", DEFAULT_LONG_TONES);
 
   if (!settings) return null;
 
@@ -40,18 +48,24 @@ export default function App() {
       />
 
       <nav className="tabs">
-        <button className={tab === "free" ? "active" : ""} onClick={() => setTab("free")}>
-          Free play
-        </button>
-        <button className={tab === "practice" ? "active" : ""} onClick={() => setTab("practice")}>
-          Practice
-        </button>
+        {TABS.map((t) => (
+          <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => setTab(t.id)}>
+            {t.label}
+          </button>
+        ))}
       </nav>
 
       <section className="panel">
-        {tab === "free" ? (
-          <FreePlay frame={frame} settings={settings} />
-        ) : (
+        {tab === "free" && <FreePlay frame={frame} settings={settings} />}
+        {tab === "longTones" && (
+          <LongTones
+            frame={frame}
+            settings={settings}
+            config={longTones}
+            onConfig={(patch) => setLongTones((c) => ({ ...c, ...patch }))}
+          />
+        )}
+        {tab === "practice" && (
           <Practice
             frame={frame}
             settings={settings}

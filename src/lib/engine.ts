@@ -79,6 +79,120 @@ export type PracticeView = {
   config: PracticeConfig;
 };
 
+export type PitchClass = { letter: number; accidental: number };
+export type NoteRef = PitchClass & { octave: number };
+
+export type ScaleKind =
+  | "major"
+  | "dorian"
+  | "phrygian"
+  | "lydian"
+  | "mixolydian"
+  | "naturalMinor"
+  | "locrian"
+  | "harmonicMinor"
+  | "melodicMinor"
+  | "lydianDominant"
+  | "halfDiminished"
+  | "altered"
+  | "phrygianDominant"
+  | "majorPentatonic"
+  | "minorPentatonic"
+  | "blues"
+  | "majorBlues"
+  | "bebopDominant"
+  | "wholeTone"
+  | "diminishedHalfWhole"
+  | "diminishedWholeHalf"
+  | "chromatic";
+
+export type Pattern =
+  | { kind: "straight" }
+  | { kind: "intervals"; size: number; alternate: boolean }
+  | { kind: "groups"; size: number }
+  | { kind: "triads" }
+  | { kind: "sevenths" }
+  | { kind: "fromRoot" };
+
+export type Direction = "up" | "down" | "upDown" | "random";
+
+export type NoteSource =
+  | {
+      kind: "random";
+      low: number;
+      high: number;
+      count: number;
+      accidentals: boolean;
+      spelling: TargetSpelling;
+    }
+  | {
+      kind: "scale";
+      root: PitchClass;
+      scale: ScaleKind;
+      octave: number;
+      octaves: number;
+      pattern: Pattern;
+      direction: Direction;
+    }
+  | { kind: "custom"; notes: NoteRef[] };
+
+export type DrillSpec = {
+  source: NoteSource;
+  beatsPerNote: number;
+  restBeats: number;
+  seed: number;
+};
+
+export type Pacing =
+  | { kind: "wait"; holdSecs: number }
+  | { kind: "timed"; bpm: number; beatsPerBar: number; countInBars: number };
+
+export type DrillConfig = {
+  pacing: Pacing;
+  toleranceCents: number;
+  rounds: number;
+};
+
+export type ClickConfig = { enabled: boolean; volume: number };
+
+export type StepInfo = { note: NoteInfo | null; beats: number };
+export type DrillStarted = { id: number; steps: StepInfo[] };
+
+export type StepStatus = "pending" | "active" | "hit" | "miss" | "rest";
+
+export type StepResult = {
+  status: StepStatus;
+  firstTry: boolean;
+  onNote: number;
+  inTune: number;
+  meanCents: number | null;
+  spreadCents: number | null;
+};
+
+export type DrillSummary = { hits: number; misses: number; firstTry: number; inTune: number };
+
+export type DrillView = {
+  id: number;
+  running: boolean;
+  phase: "idle" | "countIn" | "playing" | "finished";
+  index: number;
+  progress: number;
+  beat: number;
+  beatsPerBar: number;
+  round: number;
+  rounds: number;
+  stepPhase: Phase;
+  current: NoteInfo | null;
+  results: StepResult[];
+  summary: DrillSummary;
+  lastRound: DrillSummary | null;
+};
+
+export type ScaleInfo = {
+  keySignature: number | null;
+  degrees: { note: NoteInfo; degree: string }[];
+};
+
 export type AudioFrame = {
   levelDb: number;
   gateDb: number;
@@ -90,6 +204,7 @@ export type AudioFrame = {
   written: NoteInfo | null;
   steadiness: SteadinessStats | null;
   practice: PracticeView;
+  drill: DrillView;
 };
 
 export const INSTRUMENTS: { value: Instrument; label: string }[] = [
@@ -113,6 +228,14 @@ export const engine = {
   practiceResetScore: () => invoke<void>("practice_reset_score"),
   practiceSetConfig: (config: PracticeConfig) => invoke<void>("practice_set_config", { config }),
   playReference: () => invoke<void>("play_reference"),
+  drillBuild: (spec: DrillSpec) => invoke<StepInfo[]>("drill_build", { spec }),
+  drillStart: (spec: DrillSpec, config: DrillConfig, click: ClickConfig) =>
+    invoke<DrillStarted>("drill_start", { spec, config, click }),
+  drillStop: () => invoke<void>("drill_stop"),
+  drillSkip: () => invoke<void>("drill_skip"),
+  playNotes: (written: number[], noteSecs: number) => invoke<void>("play_notes", { written, noteSecs }),
+  scaleInfo: (root: PitchClass, scale: ScaleKind, octave: number) =>
+    invoke<ScaleInfo>("scale_info", { root, scale, octave }),
   onFrame: (cb: (f: AudioFrame) => void): Promise<UnlistenFn> =>
     listen<AudioFrame>("audio-frame", (e) => cb(e.payload)),
   onError: (cb: (message: string) => void): Promise<UnlistenFn> =>

@@ -1,7 +1,11 @@
 mod audio;
 mod engine;
 
-use intone_core::{DrillConfig, DrillSpec, PracticeConfig};
+use intone_core::{
+    DrillConfig, DrillSpec, NoteInfo, PitchClass, PracticeConfig, ScaleKind, key_signature,
+    scale_degrees,
+};
+use serde::Serialize;
 use tauri::{Manager, State};
 
 use audio::{AudioStatus, InputDevice};
@@ -97,6 +101,37 @@ fn play_notes(engine: State<Engine>, written: Vec<i32>, note_secs: f64) -> Resul
     engine.play_notes(written, note_secs)
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScaleDegree {
+    note: NoteInfo,
+    degree: &'static str,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct ScaleInfo {
+    key_signature: Option<i8>,
+    degrees: Vec<ScaleDegree>,
+}
+
+#[tauri::command]
+fn scale_info(engine: State<Engine>, root: PitchClass, scale: ScaleKind, octave: i8) -> ScaleInfo {
+    let naming = engine.settings().naming;
+    let labels = scale.shape().degrees;
+    ScaleInfo {
+        key_signature: key_signature(root, scale),
+        degrees: scale_degrees(root, scale)
+            .into_iter()
+            .zip(labels.iter())
+            .map(|((pc, carry), &degree)| ScaleDegree {
+                note: NoteInfo::from_note(pc.at_octave(octave + carry), naming),
+                degree,
+            })
+            .collect(),
+    }
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -121,7 +156,8 @@ pub fn run() {
             drill_start,
             drill_stop,
             drill_skip,
-            play_notes
+            play_notes,
+            scale_info
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
