@@ -278,6 +278,25 @@ input[type="range"] {
   min-height: 0;
 }
 
+.practice--reading {
+  grid-template-columns: minmax(220px, 260px) minmax(0, 1fr);
+}
+
+.practice__main--reading {
+  justify-content: flex-start;
+}
+
+.practice__reading-staff {
+  flex: 1;
+  display: flex;
+  justify-content: center;
+  min-height: 260px;
+}
+
+.practice__reading-staff .staff {
+  max-width: 560px;
+}
+
 .practice__side {
   display: flex;
   flex-direction: column;

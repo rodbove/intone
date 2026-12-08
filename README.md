@@ -5,7 +5,7 @@ Desktop trainer for instrument intonation and note reading.
 ## Features
 
 - Free play: shows the note you play, its staff position, the cents deviation, and the pitch steadiness.
-- Practice: shows a random target note. Play it in tune and hold it to score.
+- Practice: shows a random target note. Play it in tune and hold it to score. Reading mode shows the staff only, with no note names.
 - Transposition for alto, tenor, soprano and baritone sax, or concert pitch.
 - Letter names (C D E) or solfège (Dó Ré Mi), with sharps or flats.
 - Settings, input device and practice options are saved between sessions.
@@ -17,7 +17,7 @@ Desktop trainer for instrument intonation and note reading.
 | Space | Start or stop |
 | S or → | Skip the note |
 | H | Hear the target note |
-| N | Show or hide the note name |
+| N | Turn reading mode (staff only, no note names) on or off |
 
 ## Development
 

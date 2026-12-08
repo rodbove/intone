@@ -24,7 +24,7 @@ type Props = {
   onShowName: (v: boolean) => void;
 };
 
-function statusText(frame: AudioFrame | null) {
+function statusText(frame: AudioFrame | null, showName: boolean) {
   const p = frame?.practice;
   if (!p?.running) return { text: "Press Start", color: undefined };
   switch (p.phase.kind) {
@@ -39,7 +39,8 @@ function statusText(frame: AudioFrame | null) {
     }
     case "wrongNote": {
       const hint = p.target && p.phase.played < p.target.midi ? "go higher" : "go lower";
-      return { text: `✗ That's ${p.played?.name ?? "?"}, ${hint}`, color: BAD };
+      const what = showName ? `That's ${p.played?.name ?? "?"}` : "Wrong note";
+      return { text: `✗ ${what}, ${hint}`, color: BAD };
     }
     case "success":
       return { text: "✓ Correct!", color: GOOD };
@@ -52,7 +53,8 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
   const p = frame?.practice;
   const running = p?.running ?? false;
   const [busy, setBusy] = useState(false);
-  const status = statusText(frame);
+  const status = statusText(frame, showName);
+  const reading = !showName;
   const progress =
     p?.phase.kind === "holding" ? p.phase.progress : p?.phase.kind === "success" ? 1 : 0;
 
@@ -95,7 +97,7 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
       staffNotes.push({
         note: played,
         color: inTune ? GOOD : same ? WARN : BAD,
-        caption: `you: ${played.name}`,
+        caption: reading ? "you" : `you: ${played.name}`,
       });
     }
   }
@@ -104,7 +106,7 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
   const pct = score && score.correct ? Math.floor((100 * score.firstTry) / score.correct) : null;
 
   return (
-    <div className="practice">
+    <div className={`practice ${reading ? "practice--reading" : ""}`}>
       <aside className="practice__side">
         <fieldset className="box">
           <legend>Exercise</legend>
@@ -171,9 +173,15 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
               <span>s</span>
             </div>
           </label>
-          <label className="check">
-            <input type="checkbox" checked={showName} onChange={(e) => onShowName(e.target.checked)} />
-            Show target note name
+          <label className="form-row">
+            <span>Show target</span>
+            <select
+              value={showName ? "name" : "staff"}
+              onChange={(e) => onShowName(e.target.value === "name")}
+            >
+              <option value="name">Name and staff</option>
+              <option value="staff">Staff only (reading)</option>
+            </select>
           </label>
         </fieldset>
 
@@ -188,7 +196,7 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
             🔊 Hear it
           </button>
         </div>
-        <div className="hint">Space start/stop · S skip · H hear · N toggle name</div>
+        <div className="hint">Space start/stop · S skip · H hear · N reading mode</div>
 
         <fieldset className="box">
           <legend>Score</legend>
@@ -212,27 +220,42 @@ export function Practice({ frame, settings, config, onConfig, showName, onShowNa
         </fieldset>
       </aside>
 
-      <div className="practice__main">
-        <div className="note-name">
-          {p?.target ? (showName ? p.target.name : "?") : "–"}
+      {reading ? (
+        <div className="practice__main practice__main--reading">
+          <div className="practice__status" style={{ color: status.color }}>
+            {status.text}
+          </div>
+          <div className="practice__reading-staff">
+            <Staff notes={staffNotes} />
+          </div>
+          <div className="progress">
+            <div className="progress__fill" style={{ width: `${progress * 100}%` }} />
+          </div>
+          <CentsMeter cents={frame?.written ? frame.cents : null} tolerance={config.toleranceCents} />
         </div>
-        <div className="note-sub">
-          {p?.target && showName && settings.instrument !== "concert"
-            ? `Written · concert ${p.targetConcert?.name}`
-            : " "}
-        </div>
-        <div className="practice__status" style={{ color: status.color }}>
-          {status.text}
-        </div>
-        <div className="progress">
-          <div className="progress__fill" style={{ width: `${progress * 100}%` }} />
-        </div>
-        <CentsMeter cents={frame?.written ? frame.cents : null} tolerance={config.toleranceCents} />
-      </div>
+      ) : (
+        <>
+          <div className="practice__main">
+            <div className="note-name">{p?.target ? p.target.name : "–"}</div>
+            <div className="note-sub">
+              {p?.target && settings.instrument !== "concert"
+                ? `Written · concert ${p.targetConcert?.name}`
+                : " "}
+            </div>
+            <div className="practice__status" style={{ color: status.color }}>
+              {status.text}
+            </div>
+            <div className="progress">
+              <div className="progress__fill" style={{ width: `${progress * 100}%` }} />
+            </div>
+            <CentsMeter cents={frame?.written ? frame.cents : null} tolerance={config.toleranceCents} />
+          </div>
 
-      <div className="practice__staff">
-        <Staff notes={staffNotes} />
-      </div>
+          <div className="practice__staff">
+            <Staff notes={staffNotes} />
+          </div>
+        </>
+      )}
     </div>
   );
 }
