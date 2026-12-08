@@ -4,16 +4,18 @@ import { useAudio } from "./hooks/useAudio";
 import { usePersisted } from "./hooks/usePersisted";
 import { FreePlay } from "./pages/FreePlay";
 import { Practice } from "./pages/Practice";
+import { DEFAULT_SCALES, Scales, type ScalesConfig } from "./pages/Scales";
 import { DEFAULT_LONG_TONES, LongTones, type LongToneConfig } from "./pages/LongTones";
 import type { PracticeConfig } from "./lib/engine";
 import "./App.css";
 
-type Tab = "free" | "practice" | "longTones";
+type Tab = "free" | "practice" | "longTones" | "scales";
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "free", label: "Free play" },
   { id: "practice", label: "Practice" },
   { id: "longTones", label: "Long tones" },
+  { id: "scales", label: "Scales" },
 ];
 
 const DEFAULT_PRACTICE: PracticeConfig = {
@@ -31,6 +33,7 @@ export default function App() {
   const [tab, setTab] = usePersisted<Tab>("tab", "free");
   const [practiceConfig, setPracticeConfig] = usePersisted<PracticeConfig>("practice", DEFAULT_PRACTICE);
   const [showName, setShowName] = usePersisted("showTargetName", true);
+  const [scales, setScales] = usePersisted<ScalesConfig>("scales", DEFAULT_SCALES);
   const [longTones, setLongTones] = usePersisted<LongToneConfig>("longTones", DEFAULT_LONG_TONES);
 
   if (!settings) return null;
@@ -63,6 +66,14 @@ export default function App() {
             settings={settings}
             config={longTones}
             onConfig={(patch) => setLongTones((c) => ({ ...c, ...patch }))}
+          />
+        )}
+        {tab === "scales" && (
+          <Scales
+            frame={frame}
+            settings={settings}
+            config={scales}
+            onConfig={(patch) => setScales((c) => ({ ...c, ...patch }))}
           />
         )}
         {tab === "practice" && (
