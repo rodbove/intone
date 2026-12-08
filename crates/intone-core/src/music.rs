@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 const LETTERS: [&str; 7] = ["C", "D", "E", "F", "G", "A", "B"];
 const SOLFEGE: [&str; 7] = ["Dó", "Ré", "Mi", "Fá", "Sol", "Lá", "Si"];
-const LETTER_PC: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
+pub(crate) const LETTER_PC: [i32; 7] = [0, 2, 4, 5, 7, 9, 11];
 const SHARP_SPELL: [(u8, i8); 12] = [
     (0, 0),
     (0, 1),
@@ -87,8 +87,10 @@ impl Note {
             Naming::Solfege => SOLFEGE[self.letter as usize],
         };
         let acc = match self.accidental {
+            -2 => "𝄫",
             -1 => "♭",
             1 => "♯",
+            2 => "𝄪",
             _ => "",
         };
         format!("{base}{acc}{}", self.octave)

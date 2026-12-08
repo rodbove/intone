@@ -1,6 +1,7 @@
 pub mod music;
 pub mod pitch;
 pub mod practice;
+pub mod scales;
 pub mod steadiness;
 pub mod tracker;
 
@@ -9,5 +10,9 @@ pub use music::{
 };
 pub use pitch::{Pitch, Yin, rms_db};
 pub use practice::{Phase, Practice, PracticeConfig, Score, TargetSpelling};
+pub use scales::{
+    Direction, Pattern, PitchClass, ScaleKind, exercise, key_signature, scale_degrees, scale_notes,
+    signature_accidental,
+};
 pub use steadiness::{Steadiness, SteadinessStats};
 pub use tracker::NoteTracker;
