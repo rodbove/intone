@@ -4,8 +4,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use intone_core::{
-    Instrument, Naming, NoteInfo, NoteTracker, Phase, Practice, PracticeConfig, Score, Spelling,
-    Steadiness, SteadinessStats, Yin, freq_to_midi, midi_to_freq, rms_db,
+    Drill, DrillConfig, DrillPhase, DrillSpec, DrillSummary, Instrument, Naming, NoteInfo,
+    NoteTracker, Pacing, Phase, Practice, PracticeConfig, Score, Spelling, Steadiness,
+    SteadinessStats, StepResult, Yin, build_steps, freq_to_midi, midi_to_freq, rms_db,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -56,6 +57,88 @@ pub struct FrameEvent {
     pub written: Option<NoteInfo>,
     pub steadiness: Option<SteadinessStats>,
     pub practice: PracticeView,
+    pub drill: DrillView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StepInfo {
+    pub note: Option<NoteInfo>,
+    pub beats: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrillStarted {
+    pub id: u64,
+    pub steps: Vec<StepInfo>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClickConfig {
+    pub enabled: bool,
+    pub volume: f64,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DrillView {
+    pub id: u64,
+    pub running: bool,
+    pub phase: DrillPhase,
+    pub index: usize,
+    pub progress: f64,
+    pub beat: i64,
+    pub beats_per_bar: u32,
+    pub round: u32,
+    pub rounds: u32,
+    pub step_phase: Phase,
+    pub current: Option<NoteInfo>,
+    pub results: Vec<StepResult>,
+    pub summary: DrillSummary,
+    pub last_round: Option<DrillSummary>,
+}
+
+impl DrillView {
+    fn build(state: &DrillState, settings: &Settings) -> Self {
+        let d = &state.drill;
+        let config = d.config();
+        Self {
+            id: state.id,
+            running: d.running(),
+            phase: d.phase(),
+            index: d.index(),
+            progress: d.progress(),
+            beat: d.beat(),
+            beats_per_bar: match config.pacing {
+                Pacing::Timed { beats_per_bar, .. } => beats_per_bar,
+                Pacing::Wait { .. } => 0,
+            },
+            round: d.round(),
+            rounds: config.rounds,
+            step_phase: d.step_phase(),
+            current: d.current().map(|n| NoteInfo::from_note(n, settings.naming)),
+            results: d.results(),
+            summary: d.summary(),
+            last_round: d.last_round(),
+        }
+    }
+}
+
+pub struct DrillState {
+    drill: Drill,
+    id: u64,
+}
+
+pub fn step_infos(spec: &DrillSpec, naming: Naming) -> Vec<StepInfo> {
+    build_steps(spec)
+        .into_iter()
+        .map(|s| StepInfo {
+            note: s.note.map(|n| NoteInfo::from_note(n, naming)),
+            beats: s.beats,
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -109,11 +192,16 @@ enum Command {
         channel: u16,
         reply: Sender<Result<AudioStatus, String>>,
     },
+    Metronome {
+        click: Option<(f64, u32, f64)>,
+        reply: Option<Sender<Result<(), String>>>,
+    },
 }
 
 pub struct Engine {
     shared: Arc<Mutex<Shared>>,
     practice: Arc<Mutex<Practice>>,
+    drill: Arc<Mutex<DrillState>>,
     commands: Sender<Command>,
     epoch: Instant,
 }
@@ -133,6 +221,10 @@ impl Engine {
             .map(|d| d.as_nanos() as u64)
             .unwrap_or(1);
         let practice = Arc::new(Mutex::new(Practice::new(seed)));
+        let drill = Arc::new(Mutex::new(DrillState {
+            drill: Drill::default(),
+            id: 0,
+        }));
 
         {
             let ring = ring.clone();
@@ -146,15 +238,18 @@ impl Engine {
         {
             let shared = shared.clone();
             let practice = practice.clone();
+            let drill = drill.clone();
+            let tx = tx.clone();
             thread::Builder::new()
                 .name("intone-analysis".into())
-                .spawn(move || analysis_loop(ring, shared, practice, epoch, app))
+                .spawn(move || analysis_loop(ring, shared, practice, drill, tx, epoch, app))
                 .expect("spawn analysis thread");
         }
 
         Self {
             shared,
             practice,
+            drill,
             commands: tx,
             epoch,
         }
@@ -198,6 +293,83 @@ impl Engine {
         Ok(())
     }
 
+    pub fn drill_build(&self, spec: &DrillSpec) -> Vec<StepInfo> {
+        step_infos(spec, self.settings().naming)
+    }
+
+    pub fn drill_start(
+        &self,
+        spec: DrillSpec,
+        config: DrillConfig,
+        click: ClickConfig,
+    ) -> Result<DrillStarted, String> {
+        self.practice.lock().map_err(|e| e.to_string())?.stop();
+        let naming = self.settings().naming;
+        let steps = build_steps(&spec);
+        let metronome = match config.pacing {
+            Pacing::Timed {
+                bpm, beats_per_bar, ..
+            } if click.enabled => Some((bpm, beats_per_bar, click.volume)),
+            _ => None,
+        };
+        let (reply, rx) = mpsc::channel();
+        self.commands
+            .send(Command::Metronome {
+                click: metronome,
+                reply: Some(reply),
+            })
+            .map_err(|e| e.to_string())?;
+        rx.recv().map_err(|e| e.to_string())??;
+        let now = self.epoch.elapsed().as_secs_f64();
+        let mut state = self.drill.lock().map_err(|e| e.to_string())?;
+        state.id += 1;
+        state.drill.start(steps, config, now);
+        Ok(DrillStarted {
+            id: state.id,
+            steps: state
+                .drill
+                .steps()
+                .iter()
+                .map(|s| StepInfo {
+                    note: s.note.map(|n| NoteInfo::from_note(n, naming)),
+                    beats: s.beats,
+                })
+                .collect(),
+        })
+    }
+
+    pub fn drill_stop(&self) {
+        if let Ok(mut state) = self.drill.lock() {
+            state.drill.stop();
+        }
+        let _ = self.commands.send(Command::Metronome {
+            click: None,
+            reply: None,
+        });
+    }
+
+    pub fn drill_skip(&self) {
+        if let Ok(mut state) = self.drill.lock() {
+            state.drill.skip();
+        }
+    }
+
+    pub fn play_notes(&self, written: Vec<i32>, note_secs: f64) -> Result<(), String> {
+        let settings = self.settings();
+        let freqs = written
+            .into_iter()
+            .map(|w| {
+                midi_to_freq(
+                    settings.instrument.concert_from_written(w) as f64,
+                    settings.a4,
+                )
+            })
+            .collect();
+        let secs = note_secs.clamp(0.15, 3.0);
+        thread::spawn(move || audio::play_sequence(freqs, secs));
+        Ok(())
+    }
+
     pub fn set_settings(&self, mut settings: Settings) {
         settings.a4 = settings.a4.clamp(400.0, 480.0);
         settings.gate_db = settings.gate_db.clamp(-90.0, 0.0);
@@ -214,8 +386,23 @@ fn audio_loop(
     app: AppHandle,
 ) {
     let mut capture: Option<Capture> = None;
+    let mut metronome: Option<cpal::Stream> = None;
     while let Ok(cmd) = rx.recv() {
         match cmd {
+            Command::Metronome { click, reply } => {
+                metronome.take();
+                let result = match click {
+                    Some((bpm, beats_per_bar, volume)) => {
+                        audio::start_metronome(bpm, beats_per_bar, volume).map(|s| {
+                            metronome = Some(s);
+                        })
+                    }
+                    None => Ok(()),
+                };
+                if let Some(reply) = reply {
+                    let _ = reply.send(result);
+                }
+            }
             Command::Open {
                 device_id,
                 channel,
@@ -253,9 +440,12 @@ fn analysis_loop(
     ring: Arc<Mutex<SampleRing>>,
     shared: Arc<Mutex<Shared>>,
     practice: Arc<Mutex<Practice>>,
+    drill: Arc<Mutex<DrillState>>,
+    commands: Sender<Command>,
     epoch: Instant,
     app: AppHandle,
 ) {
+    let mut drill_was_running = false;
     let mut generation = u64::MAX;
     let mut yin: Option<Yin> = None;
     let mut tracker = NoteTracker::default();
@@ -304,9 +494,28 @@ fn analysis_loop(
             }
             Err(_) => continue,
         };
-        let written = written_midi.map(|w| match &practice_view.target {
-            Some(t) if t.midi == w => t.clone(),
-            _ => NoteInfo::new(w, settings.spelling, settings.naming),
+        let drill_view = match drill.lock() {
+            Ok(mut d) => {
+                d.drill
+                    .update(epoch.elapsed().as_secs_f64(), written_midi, cents);
+                DrillView::build(&d, &settings)
+            }
+            Err(_) => continue,
+        };
+        if drill_was_running && !drill_view.running {
+            let _ = commands.send(Command::Metronome {
+                click: None,
+                reply: None,
+            });
+        }
+        drill_was_running = drill_view.running;
+        let written = written_midi.map(|w| {
+            [&practice_view.target, &drill_view.current]
+                .into_iter()
+                .flatten()
+                .find(|t| t.midi == w)
+                .cloned()
+                .unwrap_or_else(|| NoteInfo::new(w, settings.spelling, settings.naming))
         });
 
         let _ = app.emit(
@@ -322,7 +531,74 @@ fn analysis_loop(
                 written,
                 steadiness: midi.and_then(|m| steadiness.stats(m)),
                 practice: practice_view,
+                drill: drill_view,
             },
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reads_drill_spec_and_config_from_json() {
+        let spec: DrillSpec = serde_json::from_str(
+            r#"{
+                "source": {
+                    "kind": "scale",
+                    "root": { "letter": 4, "accidental": 0 },
+                    "scale": "harmonicMinor",
+                    "octave": 4,
+                    "octaves": 1,
+                    "pattern": { "kind": "intervals", "size": 3, "alternate": true },
+                    "direction": "upDown"
+                },
+                "beatsPerNote": 1,
+                "restBeats": 0,
+                "seed": 3
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(step_infos(&spec, Naming::Letters).len(), 24);
+
+        let config: DrillConfig = serde_json::from_str(
+            r#"{
+                "pacing": { "kind": "timed", "bpm": 60, "beatsPerBar": 4, "countInBars": 1 },
+                "toleranceCents": 15,
+                "rounds": 0
+            }"#,
+        )
+        .unwrap();
+        assert!(matches!(
+            config.pacing,
+            Pacing::Timed {
+                beats_per_bar: 4,
+                ..
+            }
+        ));
+
+        let custom: DrillSpec = serde_json::from_str(
+            r#"{
+                "source": { "kind": "custom", "notes": [{ "letter": 4, "accidental": 0, "octave": 4 }] },
+                "beatsPerNote": 16,
+                "restBeats": 4,
+                "seed": 1
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(step_infos(&custom, Naming::Letters).len(), 2);
+    }
+
+    #[test]
+    fn writes_drill_view_in_camel_case() {
+        let state = DrillState {
+            drill: Drill::default(),
+            id: 2,
+        };
+        let json = serde_json::to_value(DrillView::build(&state, &Settings::default())).unwrap();
+        assert_eq!(json["phase"], "idle");
+        assert_eq!(json["stepPhase"]["kind"], "idle");
+        assert!(json.get("beatsPerBar").is_some());
     }
 }

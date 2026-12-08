@@ -203,11 +203,10 @@ fn tone_sample(t: f64, freq: f64, duration: f64) -> f32 {
     (0.14 * wave * attack * release) as f32
 }
 
-fn build_tone<T>(
+fn output_stream<T>(
     device: &cpal::Device,
     config: StreamConfig,
-    freq: f64,
-    duration: f64,
+    mut render: impl FnMut(f64) -> f32 + Send + 'static,
 ) -> Result<cpal::Stream, String>
 where
     T: SizedSample + FromSample<f32>,
@@ -220,14 +219,7 @@ where
             config,
             move |data: &mut [T], _| {
                 for frame in data.chunks_exact_mut(stride) {
-                    let t = n as f64 / rate;
-                    let v = if t < duration {
-                        tone_sample(t, freq, duration)
-                    } else {
-                        0.0
-                    };
-                    let s = T::from_sample(v);
-                    frame.fill(s);
+                    frame.fill(T::from_sample(render(n as f64 / rate)));
                     n += 1;
                 }
             },
@@ -237,24 +229,62 @@ where
         .map_err(|e| e.to_string())
 }
 
-pub fn play_tone(freq: f64, duration: f64) -> Result<(), String> {
+fn open_output(render: impl FnMut(f64) -> f32 + Send + 'static) -> Result<cpal::Stream, String> {
     let device = cpal::default_host()
         .default_output_device()
         .ok_or_else(|| "no output device".to_string())?;
     let supported = device.default_output_config().map_err(|e| e.to_string())?;
     let config = supported.config();
     let stream = match supported.sample_format() {
-        SampleFormat::F32 => build_tone::<f32>(&device, config, freq, duration),
-        SampleFormat::F64 => build_tone::<f64>(&device, config, freq, duration),
-        SampleFormat::I16 => build_tone::<i16>(&device, config, freq, duration),
-        SampleFormat::I32 => build_tone::<i32>(&device, config, freq, duration),
-        SampleFormat::U16 => build_tone::<u16>(&device, config, freq, duration),
+        SampleFormat::F32 => output_stream::<f32>(&device, config, render),
+        SampleFormat::F64 => output_stream::<f64>(&device, config, render),
+        SampleFormat::I16 => output_stream::<i16>(&device, config, render),
+        SampleFormat::I32 => output_stream::<i32>(&device, config, render),
+        SampleFormat::U16 => output_stream::<u16>(&device, config, render),
         other => Err(format!("unsupported output format: {other}")),
     }?;
     stream.play().map_err(|e| e.to_string())?;
-    std::thread::sleep(std::time::Duration::from_secs_f64(duration + 0.1));
+    Ok(stream)
+}
+
+pub fn play_sequence(freqs: Vec<f64>, note_secs: f64) -> Result<(), String> {
+    let total = note_secs * freqs.len() as f64;
+    let stream = open_output(move |t| {
+        let i = (t / note_secs) as usize;
+        match freqs.get(i) {
+            Some(&f) => tone_sample(t - i as f64 * note_secs, f, note_secs),
+            None => 0.0,
+        }
+    })?;
+    std::thread::sleep(std::time::Duration::from_secs_f64(total + 0.1));
     drop(stream);
     Ok(())
+}
+
+pub fn play_tone(freq: f64, duration: f64) -> Result<(), String> {
+    play_sequence(vec![freq], duration)
+}
+
+const CLICK_SECS: f64 = 0.035;
+
+fn click_sample(t: f64, bpm: f64, beats_per_bar: u32, volume: f64) -> f32 {
+    let beat_len = 60.0 / bpm;
+    let beat = (t / beat_len).floor();
+    let pos = t - beat * beat_len;
+    if pos >= CLICK_SECS {
+        return 0.0;
+    }
+    let accent = (beat as u64).is_multiple_of(beats_per_bar.max(1) as u64);
+    let freq = if accent { 1760.0 } else { 1320.0 };
+    let gain = if accent { 1.0 } else { 0.7 };
+    let env = (-pos / 0.007).exp();
+    (volume * gain * env * (std::f64::consts::TAU * freq * pos).sin()) as f32
+}
+
+pub fn start_metronome(bpm: f64, beats_per_bar: u32, volume: f64) -> Result<cpal::Stream, String> {
+    let bpm = bpm.max(1.0);
+    let volume = volume.clamp(0.0, 1.0) * 0.5;
+    open_output(move |t| click_sample(t, bpm, beats_per_bar, volume))
 }
 
 #[cfg(test)]
@@ -273,5 +303,21 @@ mod tests {
         let mut all = [0.0; 5];
         r.latest(&mut all);
         assert_eq!(all, [3.0, 4.0, 5.0, 6.0, 7.0]);
+    }
+
+    mod metronome {
+        use super::*;
+
+        #[test]
+        fn clicks_at_the_start_of_each_beat() {
+            assert!(click_sample(0.0005, 120.0, 4, 1.0).abs() > 0.0);
+            assert_eq!(click_sample(0.2, 120.0, 4, 1.0), 0.0);
+            assert!(click_sample(0.5005, 120.0, 4, 1.0).abs() > 0.0);
+        }
+
+        #[test]
+        fn is_silent_at_zero_volume() {
+            assert_eq!(click_sample(0.0005, 120.0, 4, 0.0), 0.0);
+        }
     }
 }

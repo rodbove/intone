@@ -1,11 +1,11 @@
 mod audio;
 mod engine;
 
-use intone_core::PracticeConfig;
+use intone_core::{DrillConfig, DrillSpec, PracticeConfig};
 use tauri::{Manager, State};
 
 use audio::{AudioStatus, InputDevice};
-use engine::{Engine, Settings};
+use engine::{ClickConfig, DrillStarted, Engine, Settings, StepInfo};
 
 #[tauri::command]
 fn list_input_devices() -> Result<Vec<InputDevice>, String> {
@@ -38,6 +38,7 @@ fn set_settings(engine: State<Engine>, settings: Settings) {
 
 #[tauri::command]
 fn practice_start(engine: State<Engine>, config: PracticeConfig) {
+    engine.drill_stop();
     engine.with_practice(|p| p.start(config));
 }
 
@@ -66,6 +67,36 @@ fn play_reference(engine: State<Engine>) -> Result<(), String> {
     engine.play_reference()
 }
 
+#[tauri::command]
+fn drill_build(engine: State<Engine>, spec: DrillSpec) -> Vec<StepInfo> {
+    engine.drill_build(&spec)
+}
+
+#[tauri::command]
+fn drill_start(
+    engine: State<Engine>,
+    spec: DrillSpec,
+    config: DrillConfig,
+    click: ClickConfig,
+) -> Result<DrillStarted, String> {
+    engine.drill_start(spec, config, click)
+}
+
+#[tauri::command]
+fn drill_stop(engine: State<Engine>) {
+    engine.drill_stop();
+}
+
+#[tauri::command]
+fn drill_skip(engine: State<Engine>) {
+    engine.drill_skip();
+}
+
+#[tauri::command]
+fn play_notes(engine: State<Engine>, written: Vec<i32>, note_secs: f64) -> Result<(), String> {
+    engine.play_notes(written, note_secs)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -85,7 +116,12 @@ pub fn run() {
             practice_skip,
             practice_reset_score,
             practice_set_config,
-            play_reference
+            play_reference,
+            drill_build,
+            drill_start,
+            drill_stop,
+            drill_skip,
+            play_notes
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
