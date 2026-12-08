@@ -8,6 +8,7 @@ Desktop trainer for instrument intonation and note reading.
 - Practice: shows a random target note. Play it in tune and hold it to score. Reading mode shows the staff only, with no note names.
 - Long tones: hold each note for a number of bars or seconds, with an optional breath rest. Notes come from your own list, a scale or a random pick. The app measures how long you stay in tune and how steady you are.
 - Scales: view 22 scales and modes with their key signature and degrees. Practice them up, down, in 3rds, 4ths, 5ths, groups, triads, 7th chords or from the root. The app waits for each note, or follows a tempo with a metronome click.
+- Bends: bend a note down by a set depth and come back, hold a bend steady, or follow a moving target line. The app measures the pitch in cents from the start note, so a bend never counts as a new note.
 - Transposition for alto, tenor, soprano and baritone sax, or concert pitch.
 - Letter names (C D E) or solfège (Dó Ré Mi), with sharps or flats.
 - Settings, input device and practice options are saved between sessions.
@@ -21,7 +22,7 @@ Desktop trainer for instrument intonation and note reading.
 | H | Hear the target note |
 | N | Turn reading mode (staff only, no note names) on or off |
 
-Long tones and Scales also use Space to start or stop. Scales uses S to skip a note and N to show or hide the note name.
+Long tones and Scales also use Space to start or stop. Scales uses S to skip a note and N to show or hide the note name. Bends uses S to skip a rep and H to hear the start note and the bent pitch.
 
 ## Development
 

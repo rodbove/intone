@@ -193,6 +193,51 @@ export type ScaleInfo = {
   degrees: { note: NoteInfo; degree: string }[];
 };
 
+export type BendKind = "bendReturn" | "hold" | "follow";
+export type CurveShape = "ramp" | "wave" | "steps";
+
+export type BendConfig = {
+  base: NoteRef;
+  kind: BendKind;
+  shape: CurveShape;
+  depthCents: number;
+  toleranceCents: number;
+  holdSecs: number;
+  reps: number;
+};
+
+export type BendPhase =
+  | { kind: "idle" }
+  | { kind: "anchor"; progress: number }
+  | { kind: "bend"; progress: number }
+  | { kind: "return"; progress: number }
+  | { kind: "sustain"; progress: number }
+  | { kind: "follow"; progress: number }
+  | { kind: "rest" }
+  | { kind: "finished" };
+
+export type RepResult = {
+  complete: boolean;
+  reachSecs: number | null;
+  returnSecs: number | null;
+  meanCents: number | null;
+  spreadCents: number | null;
+  inBand: number;
+  meanError: number | null;
+};
+
+export type BendView = {
+  running: boolean;
+  phase: BendPhase;
+  rep: number;
+  target: number;
+  cents: number | null;
+  base: NoteInfo;
+  bendNote: NoteInfo | null;
+  results: RepResult[];
+  config: BendConfig;
+};
+
 export type AudioFrame = {
   levelDb: number;
   gateDb: number;
@@ -205,6 +250,7 @@ export type AudioFrame = {
   steadiness: SteadinessStats | null;
   practice: PracticeView;
   drill: DrillView;
+  bend: BendView;
 };
 
 export const INSTRUMENTS: { value: Instrument; label: string }[] = [
@@ -234,6 +280,10 @@ export const engine = {
   drillStop: () => invoke<void>("drill_stop"),
   drillSkip: () => invoke<void>("drill_skip"),
   playNotes: (written: number[], noteSecs: number) => invoke<void>("play_notes", { written, noteSecs }),
+  bendStart: (config: BendConfig) => invoke<void>("bend_start", { config }),
+  bendStop: () => invoke<void>("bend_stop"),
+  bendSkip: () => invoke<void>("bend_skip"),
+  bendReference: (config: BendConfig) => invoke<void>("bend_reference", { config }),
   scaleInfo: (root: PitchClass, scale: ScaleKind, octave: number) =>
     invoke<ScaleInfo>("scale_info", { root, scale, octave }),
   onFrame: (cb: (f: AudioFrame) => void): Promise<UnlistenFn> =>
