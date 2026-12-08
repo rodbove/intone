@@ -1,3 +1,4 @@
+pub mod bend;
 pub mod drill;
 pub mod music;
 pub mod pitch;
@@ -6,6 +7,7 @@ pub mod scales;
 pub mod steadiness;
 pub mod tracker;
 
+pub use bend::{BendConfig, BendKind, BendPhase, BendTrainer, CurveShape, RepResult, cents_from};
 pub use drill::{
     Drill, DrillConfig, DrillPhase, DrillSpec, DrillSummary, NoteSource, Pacing, Step, StepResult,
     StepStatus, build_notes, build_steps,
