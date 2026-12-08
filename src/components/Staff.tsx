@@ -14,7 +14,8 @@ const WIDTH = 190;
 const X0 = 8;
 const X1 = WIDTH - 8;
 const INK = "#e8e6e3";
-const ACC = { [-1]: "♭", 0: "", 1: "♯" } as Record<number, string>;
+const ACC = { [-2]: "𝄫", [-1]: "♭", 0: "", 1: "♯", 2: "𝄪" } as Record<number, string>;
+const FLAT_LIFT = 9.5;
 
 function y(pos: number) {
   return HEIGHT / 2 - (pos - (POS_MIN + POS_MAX) / 2) * (S / 2);
@@ -47,7 +48,7 @@ function Note({ note, color = INK, caption }: StaffNote, x: number) {
         strokeWidth={1.2}
       />
       {note.accidental !== 0 && (
-        <text x={x - 16} y={ny} className="staff__accidental" fill={color}>
+        <text x={x - 16} y={note.accidental < 0 ? ny - FLAT_LIFT : ny} className="staff__accidental" fill={color}>
           {ACC[note.accidental]}
         </text>
       )}

@@ -22,6 +22,11 @@ const ACC: Record<number, string> = { [-2]: "𝄫", [-1]: "♭", 0: "♮", 1: "�
 const SHARP_POS = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_POS = [4, 7, 3, 6, 2, 5, 1];
 const CLEF_W = 36;
+const FLAT_LIFT = 7;
+
+function accY(symbol: string, y: number) {
+  return symbol === "♭" || symbol === "𝄫" ? y - FLAT_LIFT : y;
+}
 const SIG_W = 9;
 
 function shownAccidental(note: NonNullable<ScoreItem["note"]>, signature: number | null) {
@@ -72,7 +77,7 @@ function Line({
         𝄞
       </text>
       {sigPos.slice(0, sigCount).map((p, i) => (
-        <text key={i} x={CLEF_W + 6 + i * SIG_W} y={y(p)} className="score__acc" fill={INK}>
+        <text key={i} x={CLEF_W + 6 + i * SIG_W} y={accY(signature! > 0 ? "♯" : "♭", y(p))} className="score__acc" fill={INK}>
           {signature! > 0 ? "♯" : "♭"}
         </text>
       ))}
@@ -101,11 +106,16 @@ function Line({
                   strokeWidth={1.6}
                   transform={`rotate(-20 ${x} ${y(item.note.staffPosition)})`}
                 />
-                {shownAccidental(item.note, signature) && (
-                  <text x={x - 13} y={y(item.note.staffPosition)} className="score__acc" fill={color}>
-                    {shownAccidental(item.note, signature)}
-                  </text>
-                )}
+                {(() => {
+                  const symbol = shownAccidental(item.note, signature);
+                  return (
+                    symbol && (
+                      <text x={x - 13} y={accY(symbol, y(item.note.staffPosition))} className="score__acc" fill={color}>
+                        {symbol}
+                      </text>
+                    )
+                  );
+                })()}
               </>
             ) : (
               <text x={x} y={y(4)} className="score__rest" fill={color}>
