@@ -4,9 +4,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use intone_core::{
-    Drill, DrillConfig, DrillPhase, DrillSpec, DrillSummary, Instrument, Naming, NoteInfo,
-    NoteTracker, Pacing, Phase, Practice, PracticeConfig, Score, Spelling, Steadiness,
-    SteadinessStats, StepResult, Yin, build_steps, freq_to_midi, midi_to_freq, rms_db,
+    BendConfig, BendPhase, BendTrainer, Drill, DrillConfig, DrillPhase, DrillSpec, DrillSummary,
+    Instrument, Naming, NoteInfo, NoteTracker, Pacing, Phase, Practice, PracticeConfig, RepResult,
+    Score, Spelling, Steadiness, SteadinessStats, StepResult, Yin, build_steps, cents_from,
+    freq_to_midi, midi_to_freq, rms_db,
 };
 use serde::{Deserialize, Serialize};
 use tauri::{AppHandle, Emitter};
@@ -17,6 +18,9 @@ const TICK: Duration = Duration::from_millis(25);
 const RING_SIZE: usize = 16384;
 const LEVEL_WINDOW: usize = 2048;
 const MIN_CLARITY: f64 = 0.8;
+const BEND_CLARITY: f64 = 0.6;
+const BEND_SMOOTHING: f64 = 0.4;
+const BEND_TONE_SECS: f64 = 1.0;
 const STEADINESS_FRAMES: usize = 80;
 const STEADINESS_MIN: usize = 10;
 const TONE_SECS: f64 = 1.3;
@@ -58,6 +62,56 @@ pub struct FrameEvent {
     pub steadiness: Option<SteadinessStats>,
     pub practice: PracticeView,
     pub drill: DrillView,
+    pub bend: BendView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BendView {
+    pub running: bool,
+    pub phase: BendPhase,
+    pub rep: u32,
+    pub target: f64,
+    pub cents: Option<f64>,
+    pub base: NoteInfo,
+    pub bend_note: Option<NoteInfo>,
+    pub results: Vec<RepResult>,
+    pub config: BendConfig,
+}
+
+fn bend_note(config: &BendConfig, naming: Naming) -> Option<NoteInfo> {
+    let semitones = config.depth_cents / 100.0;
+    ((semitones - semitones.round()).abs() < 1e-6 && semitones >= 1.0).then(|| {
+        NoteInfo::new(
+            config.base.midi() - semitones.round() as i32,
+            Spelling::Flats,
+            naming,
+        )
+    })
+}
+
+impl BendView {
+    fn build(bend: &BendTrainer, cents: Option<f64>, settings: &Settings) -> Self {
+        let config = bend.config();
+        Self {
+            running: bend.running(),
+            phase: bend.phase(),
+            rep: bend.rep(),
+            target: bend.target(),
+            cents: cents.filter(|_| bend.running()),
+            base: NoteInfo::from_note(config.base, settings.naming),
+            bend_note: bend_note(&config, settings.naming),
+            results: bend.results().to_vec(),
+            config,
+        }
+    }
+}
+
+#[derive(Clone)]
+struct Trainers {
+    practice: Arc<Mutex<Practice>>,
+    drill: Arc<Mutex<DrillState>>,
+    bend: Arc<Mutex<BendTrainer>>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -202,6 +256,7 @@ pub struct Engine {
     shared: Arc<Mutex<Shared>>,
     practice: Arc<Mutex<Practice>>,
     drill: Arc<Mutex<DrillState>>,
+    bend: Arc<Mutex<BendTrainer>>,
     commands: Sender<Command>,
     epoch: Instant,
 }
@@ -225,6 +280,7 @@ impl Engine {
             drill: Drill::default(),
             id: 0,
         }));
+        let bend = Arc::new(Mutex::new(BendTrainer::default()));
 
         {
             let ring = ring.clone();
@@ -237,12 +293,15 @@ impl Engine {
         }
         {
             let shared = shared.clone();
-            let practice = practice.clone();
-            let drill = drill.clone();
+            let trainers = Trainers {
+                practice: practice.clone(),
+                drill: drill.clone(),
+                bend: bend.clone(),
+            };
             let tx = tx.clone();
             thread::Builder::new()
                 .name("intone-analysis".into())
-                .spawn(move || analysis_loop(ring, shared, practice, drill, tx, epoch, app))
+                .spawn(move || analysis_loop(ring, shared, trainers, tx, epoch, app))
                 .expect("spawn analysis thread");
         }
 
@@ -250,6 +309,7 @@ impl Engine {
             shared,
             practice,
             drill,
+            bend,
             commands: tx,
             epoch,
         }
@@ -304,6 +364,7 @@ impl Engine {
         click: ClickConfig,
     ) -> Result<DrillStarted, String> {
         self.practice.lock().map_err(|e| e.to_string())?.stop();
+        self.bend.lock().map_err(|e| e.to_string())?.stop();
         let naming = self.settings().naming;
         let steps = build_steps(&spec);
         let metronome = match config.pacing {
@@ -352,6 +413,39 @@ impl Engine {
         if let Ok(mut state) = self.drill.lock() {
             state.drill.skip();
         }
+    }
+
+    pub fn bend_start(&self, config: BendConfig) -> Result<(), String> {
+        self.drill_stop();
+        self.practice.lock().map_err(|e| e.to_string())?.stop();
+        let now = self.epoch.elapsed().as_secs_f64();
+        self.bend
+            .lock()
+            .map_err(|e| e.to_string())?
+            .start(config, now);
+        Ok(())
+    }
+
+    pub fn bend_stop(&self) {
+        if let Ok(mut b) = self.bend.lock() {
+            b.stop();
+        }
+    }
+
+    pub fn bend_skip(&self) {
+        let now = self.epoch.elapsed().as_secs_f64();
+        if let Ok(mut b) = self.bend.lock() {
+            b.skip(now);
+        }
+    }
+
+    pub fn bend_reference(&self, config: BendConfig) -> Result<(), String> {
+        let settings = self.settings();
+        let concert = settings.instrument.concert_from_written(config.base.midi());
+        let base = midi_to_freq(concert as f64, settings.a4);
+        let bent = base * 2f64.powf(-config.depth_cents / 1200.0);
+        thread::spawn(move || audio::play_sequence(vec![base, bent, base], BEND_TONE_SECS));
+        Ok(())
     }
 
     pub fn play_notes(&self, written: Vec<i32>, note_secs: f64) -> Result<(), String> {
@@ -439,13 +533,18 @@ fn frame_size(sample_rate: u32) -> usize {
 fn analysis_loop(
     ring: Arc<Mutex<SampleRing>>,
     shared: Arc<Mutex<Shared>>,
-    practice: Arc<Mutex<Practice>>,
-    drill: Arc<Mutex<DrillState>>,
+    trainers: Trainers,
     commands: Sender<Command>,
     epoch: Instant,
     app: AppHandle,
 ) {
+    let Trainers {
+        practice,
+        drill,
+        bend,
+    } = trainers;
     let mut drill_was_running = false;
+    let mut bend_cents: Option<f64> = None;
     let mut generation = u64::MAX;
     let mut yin: Option<Yin> = None;
     let mut tracker = NoteTracker::default();
@@ -476,10 +575,10 @@ fn analysis_loop(
             r.latest(&mut frame);
         }
         let level_db = rms_db(&frame[frame.len() - LEVEL_WINDOW..]);
-        let pitch = (level_db >= settings.gate_db)
+        let raw = (level_db >= settings.gate_db)
             .then(|| detector.detect(&frame))
-            .flatten()
-            .filter(|p| p.clarity >= MIN_CLARITY);
+            .flatten();
+        let pitch = raw.filter(|p| p.clarity >= MIN_CLARITY);
 
         tracker.update(pitch.map(|p| freq_to_midi(p.frequency, settings.a4)));
         let midi = tracker.stable();
@@ -509,6 +608,34 @@ fn analysis_loop(
             });
         }
         drill_was_running = drill_view.running;
+        let bend_view = match bend.lock() {
+            Ok(mut b) => {
+                if b.running() {
+                    let base = midi_to_freq(
+                        settings
+                            .instrument
+                            .concert_from_written(b.config().base.midi())
+                            as f64,
+                        settings.a4,
+                    );
+                    let now_cents = raw
+                        .filter(|p| p.clarity >= BEND_CLARITY)
+                        .map(|p| cents_from(p.frequency, base))
+                        .filter(|c| c.abs() <= 450.0);
+                    bend_cents = match (now_cents, bend_cents) {
+                        (Some(c), Some(prev)) if (c - prev).abs() < 150.0 => {
+                            Some(prev + BEND_SMOOTHING * (c - prev))
+                        }
+                        (c, _) => c,
+                    };
+                    b.update(epoch.elapsed().as_secs_f64(), bend_cents);
+                } else {
+                    bend_cents = None;
+                }
+                BendView::build(&b, bend_cents, &settings)
+            }
+            Err(_) => continue,
+        };
         let written = written_midi.map(|w| {
             [&practice_view.target, &drill_view.current]
                 .into_iter()
@@ -532,6 +659,7 @@ fn analysis_loop(
                 steadiness: midi.and_then(|m| steadiness.stats(m)),
                 practice: practice_view,
                 drill: drill_view,
+                bend: bend_view,
             },
         );
     }
@@ -588,6 +716,30 @@ mod tests {
         )
         .unwrap();
         assert_eq!(step_infos(&custom, Naming::Letters).len(), 2);
+    }
+
+    #[test]
+    fn reads_bend_config_and_writes_bend_view() {
+        let config: BendConfig = serde_json::from_str(
+            r#"{
+                "base": { "letter": 1, "accidental": 0, "octave": 5 },
+                "kind": "bendReturn",
+                "shape": "steps",
+                "depthCents": 100,
+                "toleranceCents": 15,
+                "holdSecs": 1,
+                "reps": 5
+            }"#,
+        )
+        .unwrap();
+        let mut b = BendTrainer::default();
+        b.start(config, 0.0);
+        let json =
+            serde_json::to_value(BendView::build(&b, Some(-3.0), &Settings::default())).unwrap();
+        assert_eq!(json["phase"]["kind"], "anchor");
+        assert_eq!(json["bendNote"]["name"], "D♭5");
+        assert_eq!(json["config"]["depthCents"], 100.0);
+        assert_eq!(json["cents"], -3.0);
     }
 
     #[test]

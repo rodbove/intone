@@ -2,8 +2,8 @@ mod audio;
 mod engine;
 
 use intone_core::{
-    DrillConfig, DrillSpec, NoteInfo, PitchClass, PracticeConfig, ScaleKind, key_signature,
-    scale_degrees,
+    BendConfig, DrillConfig, DrillSpec, NoteInfo, PitchClass, PracticeConfig, ScaleKind,
+    key_signature, scale_degrees,
 };
 use serde::Serialize;
 use tauri::{Manager, State};
@@ -43,6 +43,7 @@ fn set_settings(engine: State<Engine>, settings: Settings) {
 #[tauri::command]
 fn practice_start(engine: State<Engine>, config: PracticeConfig) {
     engine.drill_stop();
+    engine.bend_stop();
     engine.with_practice(|p| p.start(config));
 }
 
@@ -101,6 +102,26 @@ fn play_notes(engine: State<Engine>, written: Vec<i32>, note_secs: f64) -> Resul
     engine.play_notes(written, note_secs)
 }
 
+#[tauri::command]
+fn bend_start(engine: State<Engine>, config: BendConfig) -> Result<(), String> {
+    engine.bend_start(config)
+}
+
+#[tauri::command]
+fn bend_stop(engine: State<Engine>) {
+    engine.bend_stop();
+}
+
+#[tauri::command]
+fn bend_skip(engine: State<Engine>) {
+    engine.bend_skip();
+}
+
+#[tauri::command]
+fn bend_reference(engine: State<Engine>, config: BendConfig) -> Result<(), String> {
+    engine.bend_reference(config)
+}
+
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct ScaleDegree {
@@ -157,7 +178,11 @@ pub fn run() {
             drill_stop,
             drill_skip,
             play_notes,
-            scale_info
+            scale_info,
+            bend_start,
+            bend_stop,
+            bend_skip,
+            bend_reference
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
