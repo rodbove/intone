@@ -715,7 +715,7 @@ mod tests {
             }"#,
         )
         .unwrap();
-        assert_eq!(step_infos(&custom, Naming::Letters).len(), 2);
+        assert_eq!(step_infos(&custom, Naming::Letters).len(), 1);
     }
 
     #[test]

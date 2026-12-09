@@ -123,16 +123,16 @@ pub fn build_steps(spec: &DrillSpec) -> Vec<Step> {
     let beats = spec.beats_per_note.max(0.125);
     let mut steps = Vec::new();
     for note in build_notes(&spec.source, spec.seed) {
-        steps.push(Step {
-            note: Some(note),
-            beats,
-        });
-        if spec.rest_beats > 0.0 {
+        if spec.rest_beats > 0.0 && !steps.is_empty() {
             steps.push(Step {
                 note: None,
                 beats: spec.rest_beats,
             });
         }
+        steps.push(Step {
+            note: Some(note),
+            beats,
+        });
     }
     steps
 }
@@ -165,6 +165,8 @@ pub struct DrillConfig {
     pub pacing: Pacing,
     pub tolerance_cents: f64,
     pub rounds: u32,
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub round_rest_beats: f64,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -235,6 +237,7 @@ pub enum DrillPhase {
     Idle,
     CountIn,
     Playing,
+    Break,
     Finished,
 }
 
@@ -264,6 +267,7 @@ pub struct Drill {
     hold_start: Option<f64>,
     wrong_start: Option<f64>,
     need_release: bool,
+    break_start: Option<f64>,
     last_round: Option<DrillSummary>,
 }
 
@@ -277,6 +281,7 @@ impl Default for Drill {
                 pacing: Pacing::Wait { hold_secs: 0.3 },
                 tolerance_cents: 20.0,
                 rounds: 1,
+                round_rest_beats: 0.0,
             },
             stats: Vec::new(),
             phase: DrillPhase::Idle,
@@ -289,6 +294,7 @@ impl Default for Drill {
             hold_start: None,
             wrong_start: None,
             need_release: false,
+            break_start: None,
             last_round: None,
         }
     }
@@ -343,7 +349,10 @@ impl Drill {
     }
 
     pub fn running(&self) -> bool {
-        matches!(self.phase, DrillPhase::CountIn | DrillPhase::Playing)
+        matches!(
+            self.phase,
+            DrillPhase::CountIn | DrillPhase::Playing | DrillPhase::Break
+        )
     }
 
     pub fn phase(&self) -> DrillPhase {
@@ -379,7 +388,7 @@ impl Drill {
     }
 
     pub fn current(&self) -> Option<Note> {
-        self.running()
+        matches!(self.phase, DrillPhase::CountIn | DrillPhase::Playing)
             .then(|| self.steps.get(self.index).and_then(|s| s.note))
             .flatten()
     }
@@ -449,15 +458,30 @@ impl Drill {
         }
     }
 
-    fn end_round(&mut self) {
+    fn last_round_running(&self) -> bool {
+        self.config.rounds > 0 && self.round + 1 >= self.config.rounds
+    }
+
+    fn end_round(&mut self) -> bool {
         self.last_round = Some(self.summary());
+        let more = !self.last_round_running();
         self.round += 1;
-        if self.config.rounds > 0 && self.round >= self.config.rounds {
+        if !more {
             self.phase = DrillPhase::Finished;
             self.step_phase = Phase::Idle;
-        } else {
-            self.reset_round();
-            self.activate(0);
+        }
+        more
+    }
+
+    fn begin_round(&mut self) {
+        self.reset_round();
+        self.activate(0);
+        self.phase = DrillPhase::Playing;
+    }
+
+    fn finish_round_steps(&mut self) {
+        for i in self.index..self.steps.len() {
+            self.finish_step(i);
         }
     }
 
@@ -471,7 +495,28 @@ impl Drill {
                 beats_per_bar,
                 count_in_bars,
             } => self.update_timed(now, written, cents, bpm, beats_per_bar, count_in_bars),
-            Pacing::Wait { hold_secs } => self.update_wait(now, written, cents, hold_secs),
+            Pacing::Wait { hold_secs } => {
+                if self.phase == DrillPhase::Break {
+                    self.update_break(now);
+                } else {
+                    self.update_wait(now, written, cents, hold_secs);
+                }
+            }
+        }
+    }
+
+    fn update_break(&mut self, now: f64) {
+        let rest = self.config.round_rest_beats.max(0.0);
+        let begun = *self.break_start.get_or_insert(now);
+        self.progress = if rest > 0.0 {
+            ((now - begun) / rest).min(1.0)
+        } else {
+            1.0
+        };
+        if self.progress >= 1.0 {
+            self.break_start = None;
+            self.begin_round();
+            self.step_phase = Phase::Listening;
         }
     }
 
@@ -496,18 +541,30 @@ impl Drill {
             return;
         }
         self.phase = DrillPhase::Playing;
-        let round = (t / self.total_beats).floor() as u32;
+        let rest = self.config.round_rest_beats.max(0.0);
+        let cycle = self.total_beats + rest;
+        let round = (t / cycle).floor() as u32;
         while self.round < round && self.running() {
-            self.finish_step(self.index);
-            for i in self.index + 1..self.steps.len() {
-                self.finish_step(i);
+            self.finish_round_steps();
+            if self.end_round() {
+                self.begin_round();
             }
-            self.end_round();
         }
         if !self.running() {
             return;
         }
-        let pos = t - round as f64 * self.total_beats;
+        let pos = t - round as f64 * cycle;
+        if pos >= self.total_beats {
+            self.finish_round_steps();
+            if self.last_round_running() {
+                self.end_round();
+                return;
+            }
+            self.phase = DrillPhase::Break;
+            self.step_phase = Phase::Listening;
+            self.progress = ((pos - self.total_beats) / rest).clamp(0.0, 1.0);
+            return;
+        }
         let idx = self.starts.partition_point(|&s| s <= pos).saturating_sub(1);
         if idx != self.index {
             for i in self.index..idx {
@@ -632,7 +689,17 @@ impl Drill {
         let current = self.steps[self.index].note.map(|n| n.midi());
         let next = self.index + 1;
         if next >= self.steps.len() {
-            self.end_round();
+            if !self.end_round() {
+                return;
+            }
+            if self.config.round_rest_beats > 0.0 {
+                self.phase = DrillPhase::Break;
+                self.break_start = None;
+                self.progress = 0.0;
+                self.step_phase = Phase::Listening;
+                return;
+            }
+            self.begin_round();
             self.need_release =
                 self.steps.first().and_then(|s| s.note).map(|n| n.midi()) == current;
             return;
@@ -668,6 +735,7 @@ mod tests {
             },
             tolerance_cents: 15.0,
             rounds,
+            round_rest_beats: 0.0,
         }
     }
 
@@ -676,6 +744,7 @@ mod tests {
             pacing: Pacing::Wait { hold_secs: 0.2 },
             tolerance_cents: 15.0,
             rounds,
+            round_rest_beats: 0.0,
         }
     }
 
@@ -704,10 +773,11 @@ mod tests {
                 seed: 1,
             };
             let steps = build_steps(&spec);
-            assert_eq!(steps.len(), 4);
+            assert_eq!(steps.len(), 3);
             assert_eq!(steps[0].beats, 16.0);
             assert_eq!(steps[1].note, None);
             assert_eq!(steps[1].beats, 2.0);
+            assert!(steps[2].note.is_some());
         }
 
         #[test]
@@ -836,6 +906,50 @@ mod tests {
             assert_eq!(d.summary().hits, 1);
             assert_eq!(d.summary().misses, 0);
         }
+
+        mod with_a_rest_between_rounds {
+            use super::*;
+
+            fn drill(rounds: u32) -> Drill {
+                let mut d = Drill::default();
+                let config = DrillConfig {
+                    round_rest_beats: 2.0,
+                    ..timed(60.0, 0, rounds)
+                };
+                d.start(notes(&[67, 71]), config, 0.0);
+                d
+            }
+
+            #[test]
+            fn breaks_after_the_last_note() {
+                let mut d = drill(3);
+                let mut t = 0.0;
+                play(&mut d, &mut t, 2.5, Some(67), 0.0);
+                assert_eq!(d.phase(), DrillPhase::Break);
+                assert_eq!(d.round(), 0);
+                assert_eq!(d.current(), None);
+                assert_eq!(d.results()[0].status, StepStatus::Hit);
+                assert_eq!(d.results()[1].status, StepStatus::Miss);
+            }
+
+            #[test]
+            fn starts_the_next_round_after_the_rest() {
+                let mut d = drill(3);
+                let mut t = 0.0;
+                play(&mut d, &mut t, 4.3, Some(67), 0.0);
+                assert_eq!(d.phase(), DrillPhase::Playing);
+                assert_eq!(d.round(), 1);
+                assert_eq!(d.index(), 0);
+            }
+
+            #[test]
+            fn finishes_without_a_rest_after_the_last_round() {
+                let mut d = drill(1);
+                let mut t = 0.0;
+                play(&mut d, &mut t, 2.3, Some(67), 0.0);
+                assert_eq!(d.phase(), DrillPhase::Finished);
+            }
+        }
     }
 
     mod when_waiting {
@@ -911,6 +1025,30 @@ mod tests {
             });
             d.start(steps, wait(1), 0.0);
             assert_eq!(d.steps().len(), 1);
+        }
+
+        mod with_a_rest_between_rounds {
+            use super::*;
+
+            #[test]
+            fn waits_before_the_next_round() {
+                let mut d = Drill::default();
+                let config = DrillConfig {
+                    round_rest_beats: 1.0,
+                    ..wait(2)
+                };
+                d.start(notes(&[67]), config, 0.0);
+                let mut t = 0.0;
+                play(&mut d, &mut t, 0.3, Some(67), 0.0);
+                assert_eq!(d.phase(), DrillPhase::Break);
+                assert_eq!(d.round(), 1);
+                assert_eq!(d.results()[0].status, StepStatus::Hit);
+                play(&mut d, &mut t, 0.5, Some(67), 0.0);
+                assert_eq!(d.phase(), DrillPhase::Break);
+                play(&mut d, &mut t, 0.6, None, 0.0);
+                assert_eq!(d.phase(), DrillPhase::Playing);
+                assert_eq!(d.results()[0].status, StepStatus::Active);
+            }
         }
     }
 }
