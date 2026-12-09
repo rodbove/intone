@@ -34,6 +34,7 @@ export type ScalesConfig = {
   holdSecs: number;
   toleranceCents: number;
   rounds: number;
+  roundRest: number;
   click: boolean;
   volume: number;
   labels: "none" | "names" | "degrees";
@@ -56,6 +57,7 @@ export const DEFAULT_SCALES: ScalesConfig = {
   holdSecs: 0.25,
   toleranceCents: 25,
   rounds: 1,
+  roundRest: 2,
   click: true,
   volume: 0.6,
   labels: "degrees",
@@ -102,6 +104,7 @@ function toConfig(c: ScalesConfig): DrillConfig {
         : { kind: "wait", holdSecs: c.holdSecs },
     toleranceCents: c.toleranceCents,
     rounds: c.rounds,
+    roundRestBeats: c.rounds === 1 ? 0 : c.pace === "tempo" ? c.roundRest * c.beatsPerBar : c.roundRest,
   };
 }
 
@@ -157,6 +160,7 @@ export function Scales({ frame, settings, config: c, onConfig }: Props) {
   const index = live?.index ?? -1;
   const target = live?.current ?? null;
   const countIn = live?.phase === "countIn";
+  const pause = live?.phase === "break";
   const feedback = target ? phaseFeedback(live?.stepPhase, target.midi, c.showName, frame?.written?.name) : null;
 
   const items: ScoreItem[] = steps.map((s, i) => {
@@ -357,6 +361,23 @@ export function Scales({ frame, settings, config: c, onConfig }: Props) {
               <option value={0}>Until I stop</option>
             </select>
           </label>
+          {c.rounds !== 1 && (
+            <label className="form-row">
+              <span>Rest between rounds</span>
+              <div className="unit">
+                <input
+                  type="number"
+                  min={0}
+                  max={c.pace === "tempo" ? 8 : 30}
+                  value={c.roundRest}
+                  onChange={(e) =>
+                    onConfig({ roundRest: Math.min(c.pace === "tempo" ? 8 : 30, Math.max(0, Number(e.target.value) || 0)) })
+                  }
+                />
+                <span>{c.pace === "tempo" ? "bars" : "s"}</span>
+              </div>
+            </label>
+          )}
         </fieldset>
 
         <fieldset className="box">
@@ -407,9 +428,9 @@ export function Scales({ frame, settings, config: c, onConfig }: Props) {
         <section className="card">
           <div className="drill__now">
             <div className="drill__current">
-              <div className="caption">{countIn ? "Get ready" : running ? "Play" : "Exercise"}</div>
+              <div className="caption">{countIn ? "Get ready" : pause ? "Rest" : running ? "Play" : "Exercise"}</div>
               <div className="drill__name">
-                {running && target ? (c.showName ? target.name : "?") : `${steps.length} notes`}
+                {pause ? "–" : running && target ? (c.showName ? target.name : "?") : `${steps.length} notes`}
               </div>
             </div>
             <div className="drill__meta">
@@ -429,10 +450,10 @@ export function Scales({ frame, settings, config: c, onConfig }: Props) {
             </div>
           </div>
           <div className="practice__status" style={{ color: feedback?.color }}>
-            {running && !countIn ? feedback?.text : live?.phase === "finished" ? "Done" : " "}
+            {pause ? "Next round soon" : running && !countIn ? feedback?.text : live?.phase === "finished" ? "Done" : " "}
           </div>
           <CentsMeter cents={running && frame?.written ? frame.cents : null} tolerance={c.toleranceCents} />
-          <ScoreStaff items={items} keySignature={keySignature} active={running ? index : undefined} />
+          <ScoreStaff items={items} keySignature={keySignature} active={running && !pause ? index : undefined} />
         </section>
       </div>
     </div>

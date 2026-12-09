@@ -6,7 +6,7 @@ Desktop trainer for instrument intonation and note reading.
 
 - Free play: shows the note you play, its staff position, the cents deviation, and the pitch steadiness.
 - Practice: shows a random target note. Play it in tune and hold it to score. Reading mode shows the staff only, with no note names.
-- Long tones: hold each note for a number of bars or seconds, with an optional breath rest. Notes come from your own list, a scale or a random pick. The app measures how long you stay in tune and how steady you are.
+- Long tones: hold each note for a number of bars or seconds, with an optional rest between notes and between rounds. Notes come from your own list, a scale or a random pick. The app measures how long you stay in tune and how steady you are.
 - Scales: view 22 scales and modes with their key signature and degrees. Practice them up, down, in 3rds, 4ths, 5ths, groups, triads, 7th chords or from the root. The app waits for each note, or follows a tempo with a metronome click.
 - Bends: bend a note down by a set depth and come back, hold a bend steady, or follow a moving target line. The app measures the pitch in cents from the start note, so a bend never counts as a new note.
 - Transposition for alto, tenor, soprano and baritone sax, or concert pitch.

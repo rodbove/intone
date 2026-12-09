@@ -151,6 +151,7 @@ export type DrillConfig = {
   pacing: Pacing;
   toleranceCents: number;
   rounds: number;
+  roundRestBeats: number;
 };
 
 export type ClickConfig = { enabled: boolean; volume: number };
@@ -174,7 +175,7 @@ export type DrillSummary = { hits: number; misses: number; firstTry: number; inT
 export type DrillView = {
   id: number;
   running: boolean;
-  phase: "idle" | "countIn" | "playing" | "finished";
+  phase: "idle" | "countIn" | "playing" | "break" | "finished";
   index: number;
   progress: number;
   beat: number;

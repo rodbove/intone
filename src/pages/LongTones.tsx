@@ -37,6 +37,7 @@ export type LongToneConfig = {
   beatsPerBar: number;
   seconds: number;
   rest: number;
+  roundRest: number;
   countIn: number;
   rounds: number;
   toleranceCents: number;
@@ -64,6 +65,7 @@ export const DEFAULT_LONG_TONES: LongToneConfig = {
   beatsPerBar: 4,
   seconds: 8,
   rest: 0,
+  roundRest: 4,
   countIn: 1,
   rounds: 0,
   toleranceCents: 15,
@@ -128,6 +130,7 @@ function toConfig(c: LongToneConfig): DrillConfig {
     },
     toleranceCents: c.toleranceCents,
     rounds: c.rounds,
+    roundRestBeats: c.rounds === 1 ? 0 : c.roundRest,
   };
 }
 
@@ -196,7 +199,8 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
   const target = live?.current ?? null;
   const resting = running && live?.phase === "playing" && step && !step.note;
   const countIn = live?.phase === "countIn";
-  const nextNote = running ? steps.slice(index + 1).find((s) => s.note)?.note ?? steps.find((s) => s.note)?.note : null;
+  const pause = live?.phase === "break";
+  const nextNote = pause ? steps.find((s) => s.note)?.note : running ? steps.slice(index + 1).find((s) => s.note)?.note ?? steps.find((s) => s.note)?.note : null;
   const feedback = target ? phaseFeedback(live?.stepPhase, target.midi, true, frame?.written?.name) : null;
 
   const items: ScoreItem[] = steps.map((s, i) => {
@@ -207,11 +211,14 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
     return { note: s.note, color };
   });
 
-  const remaining = step ? step.beats * (1 - (live?.progress ?? 0)) : 0;
-  const position = step
+  const beatSecs = c.unit === "bars" ? 60 / c.bpm : 1;
+  const remaining = pause ? c.roundRest * (1 - (live?.progress ?? 0)) : step ? step.beats * (1 - (live?.progress ?? 0)) : 0;
+  const position = pause
+    ? `Next round in ${Math.ceil(remaining * beatSecs)} s`
+    : step
     ? c.unit === "bars" && step.note
       ? `Bar ${Math.min(c.bars, Math.floor((live?.progress ?? 0) * c.bars) + 1)} of ${c.bars}`
-      : `${Math.ceil(remaining * (c.unit === "bars" ? 60 / c.bpm : 1))} s left`
+      : `${Math.ceil(remaining * beatSecs)} s left`
     : "";
 
   const finishedRound = live?.phase === "finished" ? live.summary : live?.lastRound;
@@ -415,10 +422,10 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
             <NumberRow label="Each note" value={c.seconds} min={1} max={120} unit="s" onChange={(seconds) => onConfig({ seconds })} />
           )}
           <NumberRow
-            label="Breath between"
+            label="Rest between notes"
             value={c.rest}
             min={0}
-            max={16}
+            max={32}
             unit={c.unit === "bars" ? "beats" : "s"}
             onChange={(rest) => onConfig({ rest })}
           />
@@ -433,6 +440,16 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
               ))}
             </select>
           </label>
+          {c.rounds !== 1 && (
+            <NumberRow
+              label="Rest between rounds"
+              value={c.roundRest}
+              min={0}
+              max={64}
+              unit={c.unit === "bars" ? "beats" : "s"}
+              onChange={(roundRest) => onConfig({ roundRest })}
+            />
+          )}
           <NumberRow
             label="Tolerance ±"
             value={c.toleranceCents}
@@ -469,9 +486,9 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
       <div className="drill__main">
         <div className="drill__now">
           <div className="drill__current">
-            <div className="caption">{countIn ? "Get ready" : resting ? "Breathe" : running ? "Now" : "Notes"}</div>
+            <div className="caption">{countIn ? "Get ready" : pause ? "Rest" : resting ? "Breathe" : running ? "Now" : "Notes"}</div>
             <div className="drill__name">
-              {countIn ? (steps.find((s) => s.note)?.note?.name ?? "–") : resting ? "–" : (target?.name ?? "–")}
+              {countIn ? (steps.find((s) => s.note)?.note?.name ?? "–") : resting || pause ? "–" : (target?.name ?? "–")}
             </div>
           </div>
           <div className="drill__meta">
@@ -484,14 +501,14 @@ export function LongTones({ frame, settings, config: c, onConfig }: Props) {
           </div>
         </div>
         <div className="progress">
-          <div className="progress__fill" style={{ width: `${(running && step ? (live?.progress ?? 0) : 0) * 100}%` }} />
+          <div className="progress__fill" style={{ width: `${(running && (step || pause) ? (live?.progress ?? 0) : 0) * 100}%` }} />
         </div>
         <div className="practice__status" style={{ color: feedback?.color }}>
-          {running && !resting && !countIn ? feedback?.text : live?.phase === "finished" ? "Done" : " "}
+          {running && !resting && !countIn && !pause ? feedback?.text : live?.phase === "finished" ? "Done" : " "}
         </div>
         <CentsMeter cents={running && frame?.written ? frame.cents : null} tolerance={c.toleranceCents} />
 
-        <ScoreStaff items={items} keySignature={null} active={running ? index : undefined} spacing={40} />
+        <ScoreStaff items={items} keySignature={null} active={running && !pause ? index : undefined} spacing={40} />
 
         {(finishedRound || results.length > 0) && (
           <div className="results">
